@@ -55,17 +55,9 @@
 
   header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 22px; }
   h1, h2, h3, .zahl strong { font-family: "Playfair Display", Georgia, serif; }
-  h1 { margin: 0; font-size: clamp(1.9rem, 5vw, 2.8rem); font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; }
-  .logo-img { height: 24px; width: auto; display: block; margin-bottom: 14px; }
-  @media (max-width: 480px) { .logo-img { height: 20px; } }
-  .cmyk { display: flex; gap: 5px; margin-top: 10px; }
-  .cmyk i { width: 26px; height: 6px; border-radius: 3px; display: block; }
-  .cmyk i:nth-child(1) { background: var(--cyan); }
-  .cmyk i:nth-child(2) { background: var(--magenta); }
-  .cmyk i:nth-child(3) { background: var(--gelb); }
-  .cmyk i:nth-child(4) { background: var(--tinte); }
-  .modus { font-size: .85rem; color: var(--tinte-leise); }
-  .modus b { color: var(--tinte); }
+  h1 { margin: 0; font-size: clamp(2.8rem, 9vw, 4.6rem); font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; }
+  .logo-img { height: 42px; width: auto; display: block; margin-bottom: 16px; }
+  @media (max-width: 480px) { .logo-img { height: 30px; } }
 
   button, input, select, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
@@ -180,10 +172,8 @@
     <div>
       <img class="logo-img" alt="Max's" src="assets/icon/Logotype.png" width="356" height="100">
       <h1>Verschenke</h1>
-      <div class="cmyk" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     </div>
     <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-      <span class="modus" id="modus"></span>
       <button class="btn primaer" id="neu" hidden>Druck eintragen</button>
       <button class="btn" id="abmelden" hidden>Abmelden</button>
     </div>
@@ -312,7 +302,6 @@
         const db = rtdb.getDatabase(app);
         const auth = au.getAuth(app);
         const wurzel = rtdb.ref(db, SAMMLUNG);
-        $("modus").innerHTML = "Verbunden mit <b>Firebase Realtime Database</b>";
         return {
           anmeldung: {
             beobachten: (cb) => au.onAuthStateChanged(auth, cb),
@@ -351,7 +340,6 @@
       try { localStorage.setItem(KEY, JSON.stringify(daten)); } catch (e) { /* Speicher nicht verfügbar */ }
       cb([...daten].sort((a, b) => b.erstellt - a.erstellt));
     };
-    $("modus").innerHTML = "<b>Lokaler Modus</b> (nur dieser Browser)";
     $("hinweis").innerHTML =
       '<div class="hinweis"><b>Firebase ist noch nicht verbunden.</b> Trage oben in der Datei deinen API-Key und die Datenbank-URL ein ' +
       '(Bereich <code>firebaseConfig</code>), dann werden die Einträge in der Realtime Database gespeichert und auf allen Geräten synchronisiert.</div>';
