@@ -224,6 +224,7 @@
     </select>
     <select id="gruppe" aria-label="Gruppieren nach">
       <option value="person">Gruppiert nach Person</option>
+      <option value="produkt">Gruppiert nach Produkt</option>
       <option value="frist">Gruppiert nach Frist</option>
       <option value="keine">Eine Liste</option>
     </select>
@@ -470,6 +471,7 @@
     for (const e of liste) {
       let schluessel;
       if (modus === "person") schluessel = e.person || "Ohne Name";
+      else if (modus === "produkt") schluessel = e.was || "Ohne Bezeichnung";
       else {
         if (e.status === "uebergeben") schluessel = "Übergeben";
         else if (!e.frist) schluessel = "Ohne Frist";
@@ -482,7 +484,7 @@
       gruppen.get(schluessel).push(e);
     }
     let keys = [...gruppen.keys()];
-    if (modus === "person") keys.sort((a, b) => a.localeCompare(b, "de"));
+    if (modus === "person" || modus === "produkt") keys.sort((a, b) => a.localeCompare(b, "de"));
     else {
       const reihenfolge = ["Überfällig", "Heute", "Diese Woche", "Später", "Ohne Frist", "Übergeben"];
       keys.sort((a, b) => reihenfolge.indexOf(a) - reihenfolge.indexOf(b));
