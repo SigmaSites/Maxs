@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Druck-Übersicht</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: dark;
+    --papier: #0f0e0c;
+    --karte: #1a1916;
+    --tinte: #f0ece4;
+    --tinte-leise: #a39d90;
+    --linie: #2e2c28;
+    --cyan: #7db4d4;
+    --magenta: #d796b9;
+    --gelb: #e8c97e;
+    --gruen: #7fb587;
+    --rot: #e0806a;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --papier: #0f0e0c;
+      --karte: #1a1916;
+      --tinte: #f0ece4;
+      --tinte-leise: #a39d90;
+      --linie: #2e2c28;
+      --cyan: #7db4d4;
+      --magenta: #d796b9;
+      --gelb: #e8c97e;
+      --gruen: #7fb587;
+      --rot: #e0806a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--papier);
+    color: var(--tinte);
+    font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1000; opacity: 0.6;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 28px 18px 80px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 22px; }
+  h1, h2, h3, .zahl strong { font-family: "Playfair Display", Georgia, serif; }
+  h1 { margin: 0; font-size: clamp(1.9rem, 5vw, 2.8rem); font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; }
+  .cmyk { display: flex; gap: 5px; margin-top: 10px; }
+  .cmyk i { width: 26px; height: 6px; border-radius: 3px; display: block; }
+  .cmyk i:nth-child(1) { background: var(--cyan); }
+  .cmyk i:nth-child(2) { background: var(--magenta); }
+  .cmyk i:nth-child(3) { background: var(--gelb); }
+  .cmyk i:nth-child(4) { background: var(--tinte); }
+  .modus { font-size: .85rem; color: var(--tinte-leise); }
+  .modus b { color: var(--tinte); }
+
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--gelb); outline-offset: 2px; }
+
+  .btn { border: 1px solid var(--linie); background: var(--karte); padding: 9px 14px; border-radius: var(--radius); font-weight: 500; }
+  .btn:hover { border-color: var(--tinte-leise); }
+  .btn.primaer { background: var(--gelb); color: var(--papier); border-color: var(--gelb); font-weight: 600; }
+  .btn.primaer:hover { filter: brightness(1.08); border-color: var(--gelb); }
+  .btn.klein { padding: 5px 10px; font-size: .85rem; }
+  .btn.gefahr { color: var(--rot); }
+
+  /* Kennzahlen */
+  .zahlen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+  .zahl { background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius); padding: 12px 14px; border-left-width: 5px; }
+  .zahl strong { display: block; font-size: 1.7rem; font-weight: 700; color: var(--gelb); line-height: 1.1; }
+  .zahl span { font-size: .85rem; color: var(--tinte-leise); }
+  .zahl.z-offen { border-left-color: var(--gelb); }
+  .zahl.z-gedruckt { border-left-color: var(--cyan); }
+  .zahl.z-uebergeben { border-left-color: var(--gruen); }
+  .zahl.z-faellig { border-left-color: var(--rot); }
+  @media (max-width: 620px) { .zahlen { grid-template-columns: repeat(2, 1fr); } }
+
+  /* Werkzeugleiste */
+  .leiste { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; align-items: center; }
+  .leiste input[type=search], .leiste select {
+    background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius); padding: 9px 12px;
+  }
+  .leiste input[type=search] { flex: 1 1 200px; min-width: 0; }
+  .spacer { flex: 1; }
+
+  /* Gruppen */
+  .gruppe { margin-bottom: 26px; }
+  .gruppe h2 { font-size: 1.15rem; margin: 0 0 8px; display: flex; align-items: baseline; gap: 10px; }
+  .gruppe h2 small { font-weight: 400; color: var(--tinte-leise); font-size: .85rem; }
+
+  .eintrag {
+    background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius);
+    padding: 12px 14px; margin-bottom: 8px;
+    display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center;
+  }
+  .eintrag { transition: border-color .2s; }
+  .eintrag:hover { border-color: rgba(232,201,126,0.3); }
+  .eintrag.erledigt { opacity: .72; }
+  .was { font-weight: 700; font-size: 1.02rem; }
+  .meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .88rem; color: var(--tinte-leise); }
+  .meta b { color: var(--tinte); font-weight: 500; }
+  .notiz { grid-column: 1 / -1; font-size: .9rem; color: var(--tinte-leise); border-top: 1px dashed var(--linie); padding-top: 6px; }
+  .aktionen { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .aktionsreihe { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+  .status { display: inline-block; font-size: .8rem; font-weight: 700; padding: 3px 9px; border-radius: 99px; border: 1.5px solid; }
+  .status.offen { color: var(--gelb); border-color: var(--gelb); }
+  .status.gedruckt { color: var(--cyan); border-color: var(--cyan); }
+  .status.uebergeben { color: var(--gruen); border-color: var(--gruen); }
+
+  .frist.ueberfaellig b { color: var(--rot); font-weight: 700; }
+  .frist.bald b { color: var(--magenta); font-weight: 700; }
+
+  .leer { text-align: center; padding: 44px 16px; color: var(--tinte-leise); border: 1.5px dashed var(--linie); border-radius: var(--radius); }
+
+  /* Dialog */
+  dialog { border: 1px solid var(--linie); border-radius: 14px; padding: 0; background: var(--karte); color: var(--tinte); width: min(520px, 94vw); }
+  dialog::backdrop { background: rgba(0, 0, 0, .75); backdrop-filter: blur(4px); }
+  form.dlg { padding: 20px; display: grid; gap: 12px; }
+  form.dlg h3 { margin: 0 0 2px; font-size: 1.3rem; }
+  label { display: grid; gap: 4px; font-size: .88rem; color: var(--tinte-leise); font-weight: 500; }
+  label input, label select, label textarea {
+    background: var(--papier); border: 1px solid var(--linie); border-radius: 8px; padding: 9px 10px; color: var(--tinte); font-size: 1rem;
+  }
+  .zeile { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .dlg-fuss { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+  .hinweis { background: var(--karte); border: 1px solid var(--linie); border-left: 5px solid var(--magenta); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 18px; font-size: .92rem; }
+  .hinweis code { background: var(--papier); padding: 1px 5px; border-radius: 4px; }
+  .fehler { color: var(--rot); font-size: .9rem; margin-bottom: 12px; }
+
+  .login { max-width: 380px; margin: 40px auto; }
+  .login[hidden], #app[hidden] { display: none; }
+  .login form { background: var(--karte); border: 1px solid var(--linie); border-top: 5px solid var(--cyan); border-radius: var(--radius); padding: 22px; display: grid; gap: 14px; }
+  .login h2 { margin: 0; font-size: 1.4rem; }
+  .login label input { background: var(--papier); border: 1px solid var(--linie); border-radius: 8px; padding: 10px; font-size: 1rem; }
+
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  @media (max-width: 520px) {
+    .eintrag { grid-template-columns: 1fr; }
+    .aktionen { grid-column: 1; grid-row: auto; align-items: flex-start; }
+    .aktionsreihe { justify-content: flex-start; }
+    .zeile { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Druck-Übersicht</h1>
+      <div class="cmyk" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+      <span class="modus" id="modus"></span>
+      <button class="btn primaer" id="neu" hidden>Druck eintragen</button>
+      <button class="btn" id="abmelden" hidden>Abmelden</button>
+    </div>
+  </header>
+
+  <div id="hinweis"></div>
+  <div id="fehler" class="fehler" hidden></div>
+
+  <section class="login" id="login" hidden>
+    <form id="login-form">
+      <h2>Anmelden</h2>
+      <label>E-Mail
+        <input type="email" id="l-mail" autocomplete="username" required>
+      </label>
+      <label>Passwort
+        <input type="password" id="l-pw" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="btn primaer" id="l-knopf">Anmelden</button>
+    </form>
+  </section>
+
+  <div id="app">
+  <section class="zahlen" aria-label="Kennzahlen">
+    <div class="zahl z-offen"><strong id="z-offen">0</strong><span>noch zu drucken</span></div>
+    <div class="zahl z-gedruckt"><strong id="z-gedruckt">0</strong><span>gedruckt, nicht übergeben</span></div>
+    <div class="zahl z-uebergeben"><strong id="z-uebergeben">0</strong><span>übergeben</span></div>
+    <div class="zahl z-faellig"><strong id="z-faellig">0</strong><span>überfällig</span></div>
+  </section>
+
+  <div class="leiste">
+    <input type="search" id="suche" placeholder="Suchen nach Person oder Dokument" aria-label="Suchen">
+    <select id="filter" aria-label="Status filtern">
+      <option value="alle">Alle Stati</option>
+      <option value="offen">Noch zu drucken</option>
+      <option value="gedruckt">Gedruckt</option>
+      <option value="uebergeben">Übergeben</option>
+      <option value="aktiv">Nicht übergeben</option>
+    </select>
+    <select id="gruppe" aria-label="Gruppieren nach">
+      <option value="person">Gruppiert nach Person</option>
+      <option value="frist">Gruppiert nach Frist</option>
+      <option value="keine">Eine Liste</option>
+    </select>
+  </div>
+
+  <main id="liste"></main>
+  </div>
+</div>
+
+<dialog id="dialog">
+  <form class="dlg" method="dialog" id="formular">
+    <h3 id="dlg-titel">Druck eintragen</h3>
+    <label>Für wen
+      <input name="person" id="f-person" list="personen" required autocomplete="off">
+      <datalist id="personen"></datalist>
+    </label>
+    <label>Was wurde gedruckt
+      <input name="was" id="f-was" required placeholder="z. B. Arbeitsblatt Mathe, Poster, Bewerbung">
+    </label>
+    <div class="zeile">
+      <label>Gedruckt am
+        <input type="date" name="gedrucktAm" id="f-gedruckt">
+      </label>
+      <label>Für wann (Frist)
+        <input type="date" name="frist" id="f-frist">
+      </label>
+    </div>
+    <div class="zeile">
+      <label>Anzahl Exemplare
+        <input type="number" name="anzahl" id="f-anzahl" min="1" value="1">
+      </label>
+      <label>Status
+        <select name="status" id="f-status">
+          <option value="offen">Noch zu drucken</option>
+          <option value="gedruckt">Gedruckt</option>
+          <option value="uebergeben">Übergeben</option>
+        </select>
+      </label>
+    </div>
+    <label>Notiz
+      <textarea name="notiz" id="f-notiz" rows="2" placeholder="Farbe, Format, doppelseitig …"></textarea>
+    </label>
+    <div class="dlg-fuss">
+      <button type="button" class="btn" id="abbrechen">Abbrechen</button>
+      <button type="submit" class="btn primaer">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module">
+  /* ================================================================
+     FIREBASE-KONFIGURATION
+     Du brauchst nur zwei Werte:
+     1. apiKey: Projekteinstellungen > Allgemein > Deine Apps > Web-App
+     2. databaseURL: Build > Realtime Database (Adresse oben in den Daten)
+     Solange hier "DEIN_..." steht, läuft die Seite im lokalen Modus
+     (Daten nur in diesem Browser).
+     ================================================================ */
+  const firebaseConfig = {
+    apiKey: "AIzaSyCIIcYkkfytKxQjnfQnZnNmAnaBeL5mQUo",
+    databaseURL: "https://dshop-23436-default-rtdb.europe-west1.firebasedatabase.app/"
+  };
+  const SAMMLUNG = "drucke";
+
+  const konfiguriert = !firebaseConfig.apiKey.startsWith("DEIN_") && !firebaseConfig.databaseURL.startsWith("DEIN");
+  const $ = (id) => document.getElementById(id);
+
+  let eintraege = [];
+  let speicher; // { abonnieren, hinzufuegen, aendern, loeschen }
+
+  /* ---------- Speicher: Firebase oder lokal ---------- */
+  async function speicherStarten() {
+    if (konfiguriert) {
+      try {
+        const base = "https://www.gstatic.com/firebasejs/10.14.1/";
+        const { initializeApp } = await import(base + "firebase-app.js");
+        const rtdb = await import(base + "firebase-database.js");
+        const au = await import(base + "firebase-auth.js");
+        const app = initializeApp(firebaseConfig);
+        const db = rtdb.getDatabase(app);
+        const auth = au.getAuth(app);
+        const wurzel = rtdb.ref(db, SAMMLUNG);
+        $("modus").innerHTML = "Verbunden mit <b>Firebase Realtime Database</b>";
+        return {
+          anmeldung: {
+            beobachten: (cb) => au.onAuthStateChanged(auth, cb),
+            anmelden: (mail, pw) => au.signInWithEmailAndPassword(auth, mail, pw),
+            abmelden: () => au.signOut(auth)
+          },
+          abonnieren(cb) {
+            return rtdb.onValue(
+              wurzel,
+              (snap) => {
+                const roh = snap.val() || {};
+                cb(Object.entries(roh)
+                  .map(([id, d]) => ({ id, ...d }))
+                  .sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0)));
+              },
+              (err) => zeigeFehler("Firebase meldet: " + err.message + ". Prüfe die Regeln der Realtime Database.")
+            );
+          },
+          hinzufuegen: (d) => rtdb.push(wurzel, { ...d, erstellt: Date.now() }),
+          aendern: (id, d) => rtdb.update(rtdb.ref(db, SAMMLUNG + "/" + id), d),
+          loeschen: (id) => rtdb.remove(rtdb.ref(db, SAMMLUNG + "/" + id))
+        };
+      } catch (e) {
+        zeigeFehler("Firebase konnte nicht geladen werden: " + e.message + ". Es läuft der lokale Modus.");
+      }
+    }
+    return lokalerSpeicher();
+  }
+
+  function lokalerSpeicher() {
+    const KEY = "druck-uebersicht-lokal";
+    let daten = [];
+    try { daten = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { daten = []; }
+    let cb = () => {};
+    const sichern = () => {
+      try { localStorage.setItem(KEY, JSON.stringify(daten)); } catch (e) { /* Speicher nicht verfügbar */ }
+      cb([...daten].sort((a, b) => b.erstellt - a.erstellt));
+    };
+    $("modus").innerHTML = "<b>Lokaler Modus</b> (nur dieser Browser)";
+    $("hinweis").innerHTML =
+      '<div class="hinweis"><b>Firebase ist noch nicht verbunden.</b> Trage oben in der Datei deinen API-Key und die Datenbank-URL ein ' +
+      '(Bereich <code>firebaseConfig</code>), dann werden die Einträge in der Realtime Database gespeichert und auf allen Geräten synchronisiert.</div>';
+    return {
+      abonnieren(f) { cb = f; sichern(); return () => {}; },
+      hinzufuegen: async (d) => { daten.push({ ...d, id: "l" + Date.now() + Math.random().toString(36).slice(2, 6), erstellt: Date.now() }); sichern(); },
+      aendern: async (id, d) => { daten = daten.map((x) => (x.id === id ? { ...x, ...d } : x)); sichern(); },
+      loeschen: async (id) => { daten = daten.filter((x) => x.id !== id); sichern(); }
+    };
+  }
+
+  function zeigeFehler(text) {
+    const el = $("fehler");
+    el.textContent = text;
+    el.hidden = false;
+  }
+
+  /* ---------- Hilfsfunktionen ---------- */
+  const heute = () => new Date().toISOString().slice(0, 10);
+  const tageBis = (iso) => Math.round((new Date(iso + "T00:00:00") - new Date(heute() + "T00:00:00")) / 86400000);
+  const datumDe = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+  const statusText = { offen: "Noch zu drucken", gedruckt: "Gedruckt", uebergeben: "Übergeben" };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function istUeberfaellig(e) { return e.status !== "uebergeben" && e.frist && tageBis(e.frist) < 0; }
+
+  function fristText(e) {
+    if (!e.frist) return "";
+    const t = tageBis(e.frist);
+    let klasse = "frist", zusatz = "";
+    if (e.status !== "uebergeben") {
+      if (t < 0) { klasse += " ueberfaellig"; zusatz = ` (${-t} ${-t === 1 ? "Tag" : "Tage"} überfällig)`; }
+      else if (t === 0) { klasse += " bald"; zusatz = " (heute)"; }
+      else if (t === 1) { klasse += " bald"; zusatz = " (morgen)"; }
+      else if (t <= 3) { klasse += " bald"; zusatz = ` (in ${t} Tagen)`; }
+    }
+    return `<span class="${klasse}">Für wann: <b>${datumDe(e.frist)}${zusatz}</b></span>`;
+  }
+
+  /* ---------- Darstellung ---------- */
+  function gefiltert() {
+    const q = $("suche").value.trim().toLowerCase();
+    const f = $("filter").value;
+    return eintraege.filter((e) => {
+      if (f === "aktiv" && e.status === "uebergeben") return false;
+      if (f !== "alle" && f !== "aktiv" && e.status !== f) return false;
+      if (q && !(`${e.person} ${e.was} ${e.notiz || ""}`.toLowerCase().includes(q))) return false;
+      return true;
+    });
+  }
+
+  function sortiere(liste) {
+    // Nicht übergebene zuerst, innerhalb nach Frist, Einträge ohne Frist ans Ende
+    return [...liste].sort((a, b) => {
+      const ea = a.status === "uebergeben", eb = b.status === "uebergeben";
+      if (ea !== eb) return ea ? 1 : -1;
+      const fa = a.frist || "9999-12-31", fb = b.frist || "9999-12-31";
+      if (fa !== fb) return fa < fb ? -1 : 1;
+      return (b.erstellt || 0) - (a.erstellt || 0);
+    });
+  }
+
+  function kartenHtml(e) {
+    const weiter = e.status === "offen" ? ["gedruckt", "Als gedruckt markieren"]
+                 : e.status === "gedruckt" ? ["uebergeben", "Als übergeben markieren"] : null;
+    return `
+      <article class="eintrag ${e.status === "uebergeben" ? "erledigt" : ""}" data-id="${esc(e.id)}">
+        <div class="was">${esc(e.was)}</div>
+        <div class="aktionen">
+          <span class="status ${e.status}">${statusText[e.status] || ""}</span>
+          <div class="aktionsreihe">
+            ${weiter ? `<button class="btn klein" data-aktion="weiter" data-ziel="${weiter[0]}">${weiter[1]}</button>` : ""}
+            <button class="btn klein" data-aktion="bearbeiten">Bearbeiten</button>
+            <button class="btn klein gefahr" data-aktion="loeschen">Löschen</button>
+          </div>
+        </div>
+        <div class="meta">
+          <span>Für: <b>${esc(e.person)}</b></span>
+          ${e.gedrucktAm ? `<span>Gedruckt am: <b>${datumDe(e.gedrucktAm)}</b></span>` : ""}
+          ${fristText(e)}
+          <span>Anzahl: <b>${esc(e.anzahl || 1)}×</b></span>
+        </div>
+        ${e.notiz ? `<div class="notiz">${esc(e.notiz)}</div>` : ""}
+      </article>`;
+  }
+
+  function zeichne() {
+    // Kennzahlen
+    $("z-offen").textContent = eintraege.filter((e) => e.status === "offen").length;
+    $("z-gedruckt").textContent = eintraege.filter((e) => e.status === "gedruckt").length;
+    $("z-uebergeben").textContent = eintraege.filter((e) => e.status === "uebergeben").length;
+    $("z-faellig").textContent = eintraege.filter(istUeberfaellig).length;
+
+    // Personenvorschläge
+    const namen = [...new Set(eintraege.map((e) => e.person).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
+    $("personen").innerHTML = namen.map((n) => `<option value="${esc(n)}">`).join("");
+
+    const liste = sortiere(gefiltert());
+    const ziel = $("liste");
+
+    if (!eintraege.length) {
+      ziel.innerHTML = '<div class="leer">Noch nichts eingetragen. Mit „Druck eintragen“ legst du den ersten Eintrag an.</div>';
+      return;
+    }
+    if (!liste.length) {
+      ziel.innerHTML = '<div class="leer">Keine Einträge passen zu Suche und Filter.</div>';
+      return;
+    }
+
+    const modus = $("gruppe").value;
+    if (modus === "keine") { ziel.innerHTML = liste.map(kartenHtml).join(""); return; }
+
+    const gruppen = new Map();
+    for (const e of liste) {
+      let schluessel;
+      if (modus === "person") schluessel = e.person || "Ohne Name";
+      else {
+        if (e.status === "uebergeben") schluessel = "Übergeben";
+        else if (!e.frist) schluessel = "Ohne Frist";
+        else {
+          const t = tageBis(e.frist);
+          schluessel = t < 0 ? "Überfällig" : t === 0 ? "Heute" : t <= 7 ? "Diese Woche" : "Später";
+        }
+      }
+      if (!gruppen.has(schluessel)) gruppen.set(schluessel, []);
+      gruppen.get(schluessel).push(e);
+    }
+    let keys = [...gruppen.keys()];
+    if (modus === "person") keys.sort((a, b) => a.localeCompare(b, "de"));
+    else {
+      const reihenfolge = ["Überfällig", "Heute", "Diese Woche", "Später", "Ohne Frist", "Übergeben"];
+      keys.sort((a, b) => reihenfolge.indexOf(a) - reihenfolge.indexOf(b));
+    }
+    ziel.innerHTML = keys.map((k) => {
+      const eintr = gruppen.get(k);
+      const offen = eintr.filter((e) => e.status !== "uebergeben").length;
+      return `<section class="gruppe"><h2>${esc(k)} <small>${eintr.length} ${eintr.length === 1 ? "Eintrag" : "Einträge"}${offen && offen !== eintr.length ? `, ${offen} nicht übergeben` : ""}</small></h2>${eintr.map(kartenHtml).join("")}</section>`;
+    }).join("");
+  }
+
+  /* ---------- Dialog ---------- */
+  let bearbeiteId = null;
+  function dialogOeffnen(e) {
+    bearbeiteId = e ? e.id : null;
+    $("dlg-titel").textContent = e ? "Eintrag bearbeiten" : "Druck eintragen";
+    $("f-person").value = e?.person || "";
+    $("f-was").value = e?.was || "";
+    $("f-gedruckt").value = e ? (e.gedrucktAm || "") : heute();
+    $("f-frist").value = e?.frist || "";
+    $("f-anzahl").value = e?.anzahl || 1;
+    $("f-status").value = e?.status || "gedruckt";
+    $("f-notiz").value = e?.notiz || "";
+    $("dialog").showModal();
+    $("f-person").focus();
+  }
+
+  $("neu").addEventListener("click", () => dialogOeffnen(null));
+  $("abbrechen").addEventListener("click", () => $("dialog").close());
+
+  $("formular").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const daten = {
+      person: $("f-person").value.trim(),
+      was: $("f-was").value.trim(),
+      gedrucktAm: $("f-gedruckt").value,
+      frist: $("f-frist").value,
+      anzahl: Math.max(1, parseInt($("f-anzahl").value, 10) || 1),
+      status: $("f-status").value,
+      notiz: $("f-notiz").value.trim()
+    };
+    if (!daten.person || !daten.was) return;
+    try {
+      if (bearbeiteId) await speicher.aendern(bearbeiteId, daten);
+      else await speicher.hinzufuegen(daten);
+      $("dialog").close();
+    } catch (e) {
+      zeigeFehler("Speichern fehlgeschlagen: " + e.message);
+    }
+  });
+
+  /* ---------- Aktionen in der Liste ---------- */
+  $("liste").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("button[data-aktion]");
+    if (!btn) return;
+    const id = btn.closest("[data-id]").dataset.id;
+    const e = eintraege.find((x) => x.id === id);
+    if (!e) return;
+    try {
+      if (btn.dataset.aktion === "bearbeiten") dialogOeffnen(e);
+      else if (btn.dataset.aktion === "weiter") {
+        const aenderung = { status: btn.dataset.ziel };
+        if (btn.dataset.ziel === "gedruckt" && !e.gedrucktAm) aenderung.gedrucktAm = heute();
+        await speicher.aendern(id, aenderung);
+      } else if (btn.dataset.aktion === "loeschen") {
+        if (confirm(`„${e.was}“ für ${e.person} wirklich löschen?`)) await speicher.loeschen(id);
+      }
+    } catch (err) {
+      zeigeFehler("Aktion fehlgeschlagen: " + err.message);
+    }
+  });
+
+  ["suche", "filter", "gruppe"].forEach((id) => $(id).addEventListener("input", zeichne));
+
+  /* ---------- Start ---------- */
+  function zeigeApp(an) {
+    $("app").hidden = !an;
+    $("neu").hidden = !an;
+    $("abmelden").hidden = !(an && speicher.anmeldung);
+    $("login").hidden = an;
+  }
+
+  function loginFehlertext(code) {
+    switch (code) {
+      case "auth/invalid-credential":
+      case "auth/wrong-password":
+      case "auth/user-not-found":
+      case "auth/invalid-email": return "E-Mail oder Passwort stimmt nicht.";
+      case "auth/too-many-requests": return "Zu viele Versuche. Warte einige Minuten und versuche es erneut.";
+      case "auth/network-request-failed": return "Keine Verbindung. Prüfe dein Internet.";
+      default: return "Anmeldung fehlgeschlagen (" + code + ").";
+    }
+  }
+
+  speicher = await speicherStarten();
+
+  if (speicher.anmeldung) {
+    // Firebase-Modus: Daten erst laden, wenn jemand angemeldet ist
+    let abmelden = () => {};
+    zeigeApp(false);
+    speicher.anmeldung.beobachten((user) => {
+      abmelden();
+      abmelden = () => {};
+      eintraege = [];
+      if (user) {
+        $("fehler").hidden = true;
+        zeigeApp(true);
+        abmelden = speicher.abonnieren((daten) => { eintraege = daten; zeichne(); });
+        zeichne();
+      } else {
+        zeigeApp(false);
+      }
+    });
+
+    $("login-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      $("l-knopf").disabled = true;
+      $("fehler").hidden = true;
+      try {
+        await speicher.anmeldung.anmelden($("l-mail").value.trim(), $("l-pw").value);
+        $("l-pw").value = "";
+      } catch (e) {
+        zeigeFehler(loginFehlertext(e.code || ""));
+      } finally {
+        $("l-knopf").disabled = false;
+      }
+    });
+
+    $("abmelden").addEventListener("click", () => speicher.anmeldung.abmelden());
+  } else {
+    // Lokaler Modus: ohne Login
+    zeigeApp(true);
+    speicher.abonnieren((daten) => { eintraege = daten; zeichne(); });
+  }
+</script>
+</body>
+</html>
