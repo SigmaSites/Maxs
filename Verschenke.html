@@ -239,25 +239,20 @@
       <input name="was" id="f-was" required placeholder="z. B. Arbeitsblatt Mathe, Poster, Bewerbung">
     </label>
     <div class="zeile">
-      <label>Gedruckt am
-        <input type="date" name="gedrucktAm" id="f-gedruckt">
-      </label>
       <label>Für wann (Frist)
         <input type="date" name="frist" id="f-frist">
       </label>
-    </div>
-    <div class="zeile">
       <label>Anzahl Exemplare
         <input type="number" name="anzahl" id="f-anzahl" min="1" value="1">
       </label>
-      <label>Status
-        <select name="status" id="f-status">
-          <option value="offen">Noch zu drucken</option>
-          <option value="gedruckt">Gedruckt</option>
-          <option value="uebergeben">Übergeben</option>
-        </select>
-      </label>
     </div>
+    <label>Status
+      <select name="status" id="f-status">
+        <option value="offen">Noch zu drucken</option>
+        <option value="gedruckt">Gedruckt</option>
+        <option value="uebergeben">Übergeben</option>
+      </select>
+    </label>
     <label>Notiz
       <textarea name="notiz" id="f-notiz" rows="2" placeholder="Farbe, Format, doppelseitig …"></textarea>
     </label>
@@ -418,7 +413,6 @@
         </div>
         <div class="meta">
           <span>Für: <b>${esc(e.person)}</b></span>
-          ${e.gedrucktAm ? `<span>Gedruckt am: <b>${datumDe(e.gedrucktAm)}</b></span>` : ""}
           ${fristText(e)}
           <span>Anzahl: <b>${esc(e.anzahl || 1)}×</b></span>
         </div>
@@ -596,7 +590,6 @@
     $("dlg-titel").textContent = e ? "Eintrag bearbeiten" : "Druck eintragen";
     $("f-person").value = e?.person || "";
     $("f-was").value = e?.was || "";
-    $("f-gedruckt").value = e ? (e.gedrucktAm || "") : heute();
     $("f-frist").value = e?.frist || "";
     $("f-anzahl").value = e?.anzahl || 1;
     $("f-status").value = e?.status || "gedruckt";
@@ -613,7 +606,6 @@
     const daten = {
       person: $("f-person").value.trim(),
       was: $("f-was").value.trim(),
-      gedrucktAm: $("f-gedruckt").value,
       frist: $("f-frist").value,
       anzahl: Math.max(1, parseInt($("f-anzahl").value, 10) || 1),
       status: $("f-status").value,
@@ -640,7 +632,6 @@
       if (btn.dataset.aktion === "bearbeiten") dialogOeffnen(e);
       else if (btn.dataset.aktion === "weiter") {
         const aenderung = { status: btn.dataset.ziel };
-        if (btn.dataset.ziel === "gedruckt" && !e.gedrucktAm) aenderung.gedrucktAm = heute();
         await speicher.aendern(id, aenderung);
       } else if (btn.dataset.aktion === "loeschen") {
         if (confirm(`„${e.was}“ für ${e.person} wirklich löschen?`)) await speicher.loeschen(id);
@@ -651,6 +642,25 @@
   });
 
   ["suche", "filter", "gruppe"].forEach((id) => $(id).addEventListener("input", zeichne));
+
+  /* ---------- Einmalige Bereinigung: altes Feld "gedrucktAm" aus allen Einträgen löschen ---------- */
+  let bereinigungGestartet = false;
+  async function druckdatumEntfernen(daten) {
+    if (bereinigungGestartet) return;
+    const alt = daten.filter((e) => e.gedrucktAm != null);   // null/fehlt = schon sauber, "" zählt als vorhanden
+    if (!alt.length) return;
+    bereinigungGestartet = true;
+    try {
+      await Promise.all(alt.map((e) => speicher.aendern(e.id, { gedrucktAm: null })));  // null löscht das Feld in Firebase
+    } catch (err) {
+      zeigeFehler("Das alte Druckdatum konnte nicht gelöscht werden: " + err.message);
+    }
+  }
+  function datenErhalten(daten) {
+    eintraege = daten;
+    zeichne();
+    druckdatumEntfernen(daten);
+  }
 
   /* ---------- Start ---------- */
   function zeigeApp(an) {
@@ -685,7 +695,7 @@
       if (user) {
         $("fehler").hidden = true;
         zeigeApp(true);
-        abmelden = speicher.abonnieren((daten) => { eintraege = daten; zeichne(); });
+        abmelden = speicher.abonnieren(datenErhalten);
         zeichne();
       } else {
         zeigeApp(false);
@@ -710,7 +720,7 @@
   } else {
     // Lokaler Modus: ohne Login
     zeigeApp(true);
-    speicher.abonnieren((daten) => { eintraege = daten; zeichne(); });
+    speicher.abonnieren(datenErhalten);
   }
 </script>
 </body>
