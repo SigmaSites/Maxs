@@ -643,25 +643,6 @@
 
   ["suche", "filter", "gruppe"].forEach((id) => $(id).addEventListener("input", zeichne));
 
-  /* ---------- Einmalige Bereinigung: altes Feld "gedrucktAm" aus allen Einträgen löschen ---------- */
-  let bereinigungGestartet = false;
-  async function druckdatumEntfernen(daten) {
-    if (bereinigungGestartet) return;
-    const alt = daten.filter((e) => e.gedrucktAm != null);   // null/fehlt = schon sauber, "" zählt als vorhanden
-    if (!alt.length) return;
-    bereinigungGestartet = true;
-    try {
-      await Promise.all(alt.map((e) => speicher.aendern(e.id, { gedrucktAm: null })));  // null löscht das Feld in Firebase
-    } catch (err) {
-      zeigeFehler("Das alte Druckdatum konnte nicht gelöscht werden: " + err.message);
-    }
-  }
-  function datenErhalten(daten) {
-    eintraege = daten;
-    zeichne();
-    druckdatumEntfernen(daten);
-  }
-
   /* ---------- Start ---------- */
   function zeigeApp(an) {
     $("app").hidden = !an;
@@ -695,7 +676,7 @@
       if (user) {
         $("fehler").hidden = true;
         zeigeApp(true);
-        abmelden = speicher.abonnieren(datenErhalten);
+        abmelden = speicher.abonnieren((daten) => { eintraege = daten; zeichne(); });
         zeichne();
       } else {
         zeigeApp(false);
@@ -720,7 +701,7 @@
   } else {
     // Lokaler Modus: ohne Login
     zeigeApp(true);
-    speicher.abonnieren(datenErhalten);
+    speicher.abonnieren((daten) => { eintraege = daten; zeichne(); });
   }
 </script>
 </body>
