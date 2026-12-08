@@ -126,6 +126,25 @@
   form.dlg h3 { margin: 0 0 2px; font-size: 1.3rem; }
   label { display: grid; gap: 4px; font-size: .88rem; color: var(--tinte-leise); font-weight: 500; }
   .feld { display: grid; gap: 4px; }
+  .hilfe { font-size: .8rem; color: var(--tinte-leise); font-weight: 400; }
+  .chipfeld {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    background: var(--papier); border: 1px solid var(--linie); border-radius: 8px; padding: 6px 8px;
+  }
+  .chipfeld:focus-within { outline: 3px solid var(--gelb); outline-offset: 2px; }
+  .chips { display: contents; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 2px; background: var(--linie); color: var(--tinte);
+    border-radius: 99px; padding: 3px 4px 3px 10px; font-size: .92rem; font-weight: 500;
+  }
+  .chip button {
+    border: 0; background: transparent; color: var(--tinte-leise); width: 22px; height: 22px;
+    border-radius: 50%; font-size: 1.1rem; line-height: 1; padding: 0; display: grid; place-items: center;
+  }
+  .chip button:hover { color: var(--rot); background: rgba(0, 0, 0, .25); }
+  .feld .chipfeld input {
+    flex: 1 1 130px; min-width: 0; border: 0; background: transparent; padding: 5px 2px; outline: none;
+  }
   .vorschlag-box { position: relative; display: grid; }
   .vorschlaege {
     position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20;
@@ -230,10 +249,14 @@
     <div class="feld">
       <label for="f-person">Für wen</label>
       <div class="vorschlag-box">
-        <input name="person" id="f-person" required autocomplete="off" role="combobox"
-               aria-autocomplete="list" aria-expanded="false" aria-controls="vorschlaege">
+        <div class="chipfeld">
+          <span class="chips" id="chips"></span>
+          <input name="person" id="f-person" required autocomplete="off" role="combobox"
+                 aria-autocomplete="list" aria-expanded="false" aria-controls="vorschlaege">
+        </div>
         <ul class="vorschlaege" id="vorschlaege" role="listbox" aria-label="Vorschläge für Personen" hidden></ul>
       </div>
+      <small class="hilfe" id="person-hilfe"></small>
     </div>
     <label>Was wurde gedruckt
       <input name="was" id="f-was" required placeholder="z. B. Arbeitsblatt Mathe, Poster, Bewerbung">
@@ -478,12 +501,33 @@
     }).join("");
   }
 
-  /* ---------- Personen-Vorschläge beim Tippen ---------- */
+  /* ---------- Personenauswahl mit Vorschlägen (mehrere Personen möglich) ---------- */
   const glatt = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const feldPerson = $("f-person");
   const listeVorschlag = $("vorschlaege");
+  let ausgewaehlt = [];   // Namen der gewählten Personen (Chips)
   let treffer = [];
   let aktiv = -1;
+
+  function chipsZeichnen() {
+    $("chips").innerHTML = ausgewaehlt.map((n, i) =>
+      `<span class="chip">${esc(n)}<button type="button" data-i="${i}" aria-label="${esc(n)} entfernen">×</button></span>`
+    ).join("");
+    feldPerson.required = ausgewaehlt.length === 0;   // Pflichtfeld nur, solange noch niemand gewählt ist
+    feldPerson.placeholder = bearbeiteId ? "Person ändern …" : ausgewaehlt.length ? "Weitere Person …" : "Name eingeben …";
+  }
+
+  function personHinzufuegen(roh) {
+    const name = String(roh || "").trim().replace(/\s+/g, " ");
+    feldPerson.value = "";
+    if (!name) return;
+    const vorhanden = personen.find((p) => glatt(p.name) === glatt(name));   // gleiche Schreibweise wie bei bestehenden Personen
+    const endgueltig = vorhanden ? vorhanden.name : name;
+    if (bearbeiteId) ausgewaehlt = [endgueltig];                              // beim Bearbeiten nur eine Person
+    else if (!ausgewaehlt.some((n) => glatt(n) === glatt(endgueltig))) ausgewaehlt.push(endgueltig);
+    chipsZeichnen();
+    vorschlaegeSchliessen();
+  }
 
   function suchePersonen(eingabe) {
     const q = glatt(eingabe).trim();
@@ -528,14 +572,20 @@
 
   function vorschlaegeZeigen() {
     const eingabe = feldPerson.value;
-    treffer = suchePersonen(eingabe);
+    const q = glatt(eingabe).trim();
+    const gewaehlt = new Set(ausgewaehlt.map(glatt));
+    treffer = suchePersonen(eingabe).filter((p) => !gewaehlt.has(glatt(p.name)));   // schon gewählte nicht nochmal anbieten
+    // Neue Person anbieten, wenn der Name noch nicht existiert und nicht schon gewählt ist
+    const bekannt = q && (personen.some((p) => glatt(p.name) === q) || gewaehlt.has(q));
+    if (q && !bekannt) treffer.push({ name: eingabe.trim().replace(/\s+/g, " "), anzahl: 0, neu: true });
     // Nichts anzeigen, wenn es keine Treffer gibt oder die Eingabe schon genau dem einzigen Treffer entspricht
-    if (!treffer.length || (treffer.length === 1 && glatt(treffer[0].name) === glatt(eingabe).trim())) {
+    if (!treffer.length || (treffer.length === 1 && !treffer[0].neu && glatt(treffer[0].name) === q)) {
       vorschlaegeSchliessen();
       return;
     }
-    listeVorschlag.innerHTML = treffer.map((t, i) =>
-      `<li role="option" id="vorschlag-${i}" data-i="${i}" aria-selected="false"><span>${markiert(t.name, eingabe)}</span><small>${t.anzahl} ${t.anzahl === 1 ? "Eintrag" : "Einträge"}</small></li>`
+    listeVorschlag.innerHTML = treffer.map((t, i) => t.neu
+      ? `<li role="option" id="vorschlag-${i}" data-i="${i}" aria-selected="false"><span>„${esc(t.name)}“ als neue Person hinzufügen</span><small>neu</small></li>`
+      : `<li role="option" id="vorschlag-${i}" data-i="${i}" aria-selected="false"><span>${markiert(t.name, eingabe)}</span><small>${t.anzahl} ${t.anzahl === 1 ? "Eintrag" : "Einträge"}</small></li>`
     ).join("");
     listeVorschlag.hidden = false;
     listeVorschlag.scrollTop = 0;
@@ -547,14 +597,16 @@
   function vorschlagWaehlen(i) {
     const t = treffer[i];
     if (!t) return;
-    feldPerson.value = t.name;
-    vorschlaegeSchliessen();
-    $("f-was").focus();
+    personHinzufuegen(t.name);   // Fokus bleibt im Feld, damit gleich die nächste Person folgen kann
+    feldPerson.focus();
   }
 
   feldPerson.addEventListener("input", vorschlaegeZeigen);
   feldPerson.addEventListener("focus", vorschlaegeZeigen);
-  feldPerson.addEventListener("blur", () => setTimeout(vorschlaegeSchliessen, 200));
+  feldPerson.addEventListener("blur", () => {
+    if (feldPerson.value.trim()) personHinzufuegen(feldPerson.value);   // getippter Name wird übernommen, auch ohne Enter
+    setTimeout(vorschlaegeSchliessen, 200);
+  });
   feldPerson.addEventListener("keydown", (ev) => {
     const offen = !listeVorschlag.hidden;
     if (ev.key === "ArrowDown") {
@@ -564,22 +616,35 @@
     } else if (ev.key === "ArrowUp" && offen) {
       ev.preventDefault();
       aktivSetzen(aktiv <= 0 ? treffer.length - 1 : aktiv - 1);
-    } else if (ev.key === "Enter" && offen && aktiv >= 0) {
-      ev.preventDefault();   // sonst würde das Formular abgeschickt
-      vorschlagWaehlen(aktiv);
+    } else if (ev.key === "Enter") {
+      if (offen && aktiv >= 0) { ev.preventDefault(); vorschlagWaehlen(aktiv); }
+      else if (feldPerson.value.trim()) { ev.preventDefault(); personHinzufuegen(feldPerson.value); }   // sonst würde das Formular abgeschickt
+    } else if (ev.key === "," && feldPerson.value.trim()) {
+      ev.preventDefault();
+      personHinzufuegen(feldPerson.value);
     } else if (ev.key === "Escape" && offen) {
       ev.preventDefault();   // schließt nur die Liste, nicht den ganzen Dialog
       ev.stopPropagation();
       vorschlaegeSchliessen();
     } else if (ev.key === "Tab" && offen && aktiv >= 0) {
-      vorschlagWaehlen(aktiv);
       ev.preventDefault();
+      vorschlagWaehlen(aktiv);
+    } else if (ev.key === "Backspace" && !feldPerson.value && ausgewaehlt.length) {
+      ausgewaehlt.pop();      // Rücktaste im leeren Feld entfernt die letzte Person
+      chipsZeichnen();
     }
   });
   listeVorschlag.addEventListener("mousedown", (ev) => ev.preventDefault()); // Eingabefeld behält den Fokus
   listeVorschlag.addEventListener("click", (ev) => {
     const li = ev.target.closest("li[data-i]");
     if (li) vorschlagWaehlen(Number(li.dataset.i));
+  });
+  $("chips").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-i]");
+    if (!b) return;
+    ausgewaehlt.splice(Number(b.dataset.i), 1);
+    chipsZeichnen();
+    feldPerson.focus();
   });
   $("dialog").addEventListener("close", vorschlaegeSchliessen);
 
@@ -588,7 +653,12 @@
   function dialogOeffnen(e) {
     bearbeiteId = e ? e.id : null;
     $("dlg-titel").textContent = e ? "Eintrag bearbeiten" : "Druck eintragen";
-    $("f-person").value = e?.person || "";
+    ausgewaehlt = e && e.person ? [e.person] : [];
+    feldPerson.value = "";
+    chipsZeichnen();
+    $("person-hilfe").textContent = e
+      ? "Beim Bearbeiten gilt der Eintrag für eine Person."
+      : "Mehrere Personen möglich: Für jede wird ein eigener Eintrag angelegt.";
     $("f-was").value = e?.was || "";
     $("f-frist").value = e?.frist || "";
     $("f-anzahl").value = e?.anzahl || 1;
@@ -603,21 +673,30 @@
 
   $("formular").addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    if (feldPerson.value.trim()) personHinzufuegen(feldPerson.value);   // noch nicht bestätigter Name zählt mit
     const daten = {
-      person: $("f-person").value.trim(),
       was: $("f-was").value.trim(),
       frist: $("f-frist").value,
       anzahl: Math.max(1, parseInt($("f-anzahl").value, 10) || 1),
       status: $("f-status").value,
       notiz: $("f-notiz").value.trim()
     };
-    if (!daten.person || !daten.was) return;
+    if (!ausgewaehlt.length) { feldPerson.focus(); return; }
+    if (!daten.was) return;
     try {
-      if (bearbeiteId) await speicher.aendern(bearbeiteId, daten);
-      else await speicher.hinzufuegen(daten);
+      if (bearbeiteId) {
+        await speicher.aendern(bearbeiteId, { ...daten, person: ausgewaehlt[0] });
+      } else {
+        // Für jede Person ein eigener Eintrag mit denselben Angaben
+        for (const name of [...ausgewaehlt]) {
+          await speicher.hinzufuegen({ ...daten, person: name });
+          ausgewaehlt = ausgewaehlt.filter((n) => n !== name);   // bei einem Fehler wird nichts doppelt angelegt
+        }
+      }
       $("dialog").close();
     } catch (e) {
-      zeigeFehler("Speichern fehlgeschlagen: " + e.message);
+      chipsZeichnen();
+      zeigeFehler("Speichern fehlgeschlagen: " + e.message + (bearbeiteId || !ausgewaehlt.length ? "" : " Noch offen: " + ausgewaehlt.join(", ") + "."));
     }
   });
 
