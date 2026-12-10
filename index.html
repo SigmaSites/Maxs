@@ -124,15 +124,40 @@
     .logo { display: flex; align-items: center; gap: 0.7rem; }
     .logo-img { height: 24px; width: auto; flex: none; display: block; }
     @media (max-width: 480px) { .logo-img { height: 20px; } }
+    /* KONTO / ANMELDUNG */
+    .header-tags { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+    .my-name-tag.account .name-val { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (max-width: 560px) {
+      header { padding: 0 1rem; }
+      .my-name-tag { padding: 0.35rem 0.6rem; }
+      .my-name-tag .name-label { display: none; }
+      .my-name-tag.account .name-val { max-width: 90px; }
+    }
+    .auth-tabs { display: flex; gap: 0.25rem; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 3px; margin-bottom: 0.9rem; }
+    .auth-tab { flex: 1; padding: 0.45rem; border: none; background: transparent; color: var(--muted); border-radius: 6px; font-family: 'DM Sans', sans-serif; font-size: 0.85rem; cursor: pointer; transition: all 0.15s; }
+    .auth-tab:hover { color: var(--text); }
+    .auth-tab.active { background: var(--accent); color: #0f0e0c; font-weight: 600; }
+    .auth-hint { color: var(--muted); font-size: 0.8rem; line-height: 1.5; margin-top: 0.6rem; }
+    .auth-or { display: flex; align-items: center; gap: 0.75rem; color: var(--muted); font-size: 0.75rem; margin: 1.1rem 0; }
+    .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+    .auth-error { color: var(--danger); font-size: 0.85rem; margin-top: 0.6rem; min-height: 1.2em; }
+    .modal input + input { margin-top: 0.6rem; }
   </style>
 </head>
 <body>
 <header>
   <div class="logo"><img class="logo-img" alt="Max's" src="assets/icon/Logotype.png" width="356" height="100"></div>
-  <div class="my-name-tag" onclick="openNameModal(false)" title="Namen ändern">
-    <span class="name-label">Mein Name:</span>
-    <span class="name-val" id="headerName">–</span>
-    <span style="color:var(--muted);font-size:0.75rem;">✎</span>
+  <div class="header-tags">
+    <div class="my-name-tag account" onclick="openAuthModal()" title="Konto">
+      <span class="name-label">Konto:</span>
+      <span class="name-val" id="accountVal">–</span>
+      <span style="color:var(--muted);font-size:0.75rem;">▾</span>
+    </div>
+    <div class="my-name-tag" onclick="openNameModal(false)" title="Namen ändern">
+      <span class="name-label">Mein Name:</span>
+      <span class="name-val" id="headerName">–</span>
+      <span style="color:var(--muted);font-size:0.75rem;">✎</span>
+    </div>
   </div>
 </header>
 <main>
@@ -167,6 +192,40 @@
     </div>
   </div>
 </div>
+<div class="modal-overlay" id="authModal">
+  <div class="modal">
+    <h3 id="authTitle">Willkommen</h3>
+    <div class="modal-subtitle" id="authDesc"></div>
+
+    <div id="authGuest">
+      <button type="button" class="btn btn-ghost btn-full" id="guestBtn" onclick="continueAsGuest()">Als Gast weitermachen</button>
+      <div class="auth-hint">Ohne Konto: Deine Reservierungen gehören dann zu diesem Browser.</div>
+      <div class="auth-or">oder mit Konto</div>
+    </div>
+
+    <form id="authForm" onsubmit="submitAuth(event)" novalidate>
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="tabLogin" onclick="setAuthMode('login')">Anmelden</button>
+        <button type="button" class="auth-tab" id="tabRegister" onclick="setAuthMode('register')">Konto erstellen</button>
+      </div>
+      <input type="email" id="authEmail" placeholder="E-Mail" autocomplete="username" maxlength="120" />
+      <input type="password" id="authPw" placeholder="Passwort (mindestens 6 Zeichen)" autocomplete="current-password" maxlength="100" />
+      <div class="auth-hint" id="authHint"></div>
+      <div class="auth-error" id="authError" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="authCloseBtn" onclick="closeModal('authModal')">Abbrechen</button>
+        <button type="submit" class="btn btn-accent" id="authSubmitBtn">Anmelden</button>
+      </div>
+    </form>
+
+    <div id="authSignedIn" style="display:none">
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('authModal')">Schließen</button>
+        <button type="button" class="btn btn-danger" onclick="signOutAccount()">Abmelden</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="modal-overlay" id="cancelModal">
   <div class="modal">
     <h3>Reservierung stornieren?</h3>
@@ -194,19 +253,29 @@ let pendingReserveId = null, cancellingItemId = null;
 let firstLoad = true;
 let auth = null;
 
-// ── AUTH (anonym, pro Gerät/Browser) ─────────────────────
+// ── AUTH (Gast anonym ODER E-Mail + Passwort) ────────────
+// Gespeichert in localStorage('shopAuth'): { idToken, refreshToken, uid, expiresAt, type: 'anon' | 'password', email }
 function readStoredAuth() {
   try { return JSON.parse(localStorage.getItem('shopAuth') || 'null'); } catch (e) { return null; }
 }
+function persistAuth() { localStorage.setItem('shopAuth', JSON.stringify(auth)); }
+const isGuest = () => !!auth && (auth.type || 'anon') === 'anon';
 
-async function anonSignIn() {
-  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${API_KEY}`, {
+async function idToolkit(endpoint, payload) {
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:${endpoint}?key=${API_KEY}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ returnSecureToken: true })
+    body: JSON.stringify(payload)
   });
   const d = await res.json();
   if (!res.ok) { const e = new Error((d.error && d.error.message) || 'AUTH_FAILED'); e.status = res.status; throw e; }
-  return { idToken: d.idToken, refreshToken: d.refreshToken, uid: d.localId, expiresAt: Date.now() + (parseInt(d.expiresIn, 10) - 60) * 1000 };
+  return d;
+}
+function toAuth(d, type, email) {
+  return { idToken: d.idToken, refreshToken: d.refreshToken, uid: d.localId, expiresAt: Date.now() + (parseInt(d.expiresIn, 10) - 60) * 1000, type, email: email || d.email || null };
+}
+
+async function anonSignIn() {
+  return toAuth(await idToolkit('signUp', { returnSecureToken: true }), 'anon', null);
 }
 
 async function refreshAuth(a) {
@@ -216,7 +285,16 @@ async function refreshAuth(a) {
   });
   const d = await res.json();
   if (!res.ok) { const e = new Error('REFRESH_FAILED'); e.status = res.status; throw e; }
-  return { idToken: d.id_token, refreshToken: d.refresh_token, uid: d.user_id, expiresAt: Date.now() + (parseInt(d.expires_in, 10) - 60) * 1000 };
+  return { idToken: d.id_token, refreshToken: d.refresh_token, uid: d.user_id, expiresAt: Date.now() + (parseInt(d.expires_in, 10) - 60) * 1000, type: a.type || 'anon', email: a.email || null };
+}
+
+// Anmeldung eines E-Mail-Kontos ist abgelaufen oder ungültig: nicht stillschweigend ein Gastkonto anlegen, sondern neu anmelden lassen
+function authLost() {
+  auth = null; myUid = null;
+  localStorage.removeItem('shopAuth');
+  updateAccountTag();
+  setTimeout(() => { openAuthModal(); document.getElementById('authError').textContent = 'Bitte melde dich erneut an.'; }, 0);
+  return new Error('AUTH_REQUIRED');
 }
 
 let authPromise = null;
@@ -225,17 +303,22 @@ function getAuth() {
   if (!authPromise) {
     authPromise = (async () => {
       if (!auth) auth = readStoredAuth();
-      if (auth && Date.now() < auth.expiresAt) return auth;
-      if (auth && auth.refreshToken) {
+      if (!auth) throw new Error('AUTH_REQUIRED');            // noch keine Wahl getroffen (Gast oder Konto)
+      if (Date.now() < auth.expiresAt) return auth;
+      if (auth.refreshToken) {
         try { auth = await refreshAuth(auth); }
         catch (e) {
-          // Nur bei ungültigem Token ein neues Konto anlegen – nicht bei Netzwerkfehlern
-          if (e.status >= 400 && e.status < 500) auth = await anonSignIn(); else throw e;
+          // Nur bei ungültigem Token neu anfangen – nicht bei Netzwerkfehlern
+          if (e.status >= 400 && e.status < 500) {
+            if (!isGuest()) throw authLost();
+            auth = await anonSignIn();
+          } else throw e;
         }
       } else {
+        if (!isGuest()) throw authLost();
         auth = await anonSignIn();
       }
-      localStorage.setItem('shopAuth', JSON.stringify(auth));
+      persistAuth();
       return auth;
     })().finally(() => { authPromise = null; });
   }
@@ -291,6 +374,11 @@ async function loadAll() {
     mine.forEach((i, n) => { if (recs[n]) myRegs[i.id] = recs[n]; });
     firstLoad = false;
   } catch (e) {
+    if (e && e.message === 'AUTH_REQUIRED') {
+      if (!document.getElementById('authModal').classList.contains('visible')) openAuthModal();
+      render(); updateStats();
+      return;
+    }
     console.error(e);
     if (e && e.message && /OPERATION_NOT_ALLOWED|ADMIN_ONLY/.test(e.message)) {
       toast('Anonyme Anmeldung ist in Firebase nicht aktiviert.', 'error');
@@ -305,7 +393,7 @@ async function loadAll() {
 setInterval(() => {
   // Nicht neu laden, solange jemand gerade ein Reservierungsformular ausfüllt
   const formOpen = [...document.querySelectorAll('.reserve-form')].some(f => f.style.display === 'flex');
-  if (!formOpen) loadAll();
+  if (!formOpen && auth) loadAll();
 }, 30000);
 
 // ── NAME ────────────────────────────────────────────────
@@ -330,7 +418,142 @@ function saveName() {
   closeModal('nameModal');
   render();
   toast(`Name gespeichert: ${myName} ✓`, 'success');
+  syncDisplayName();
   if (pendingReserveId) { showInlineForm(pendingReserveId); pendingReserveId = null; }
+}
+
+// ── KONTO (Gast / E-Mail) ────────────────────────────────
+let authMode = 'login';
+
+function updateAccountTag() {
+  document.getElementById('accountVal').textContent = !auth ? '–' : (isGuest() ? 'Gast' : (auth.email || 'Konto'));
+}
+
+// Der Name wird bei E-Mail-Konten als Anzeigename mitgespeichert, damit er auf anderen Geräten wieder da ist
+async function syncDisplayName() {
+  try {
+    if (auth && !isGuest() && myName) {
+      const a = await getAuth();
+      await idToolkit('update', { idToken: a.idToken, displayName: myName, returnSecureToken: false });
+    }
+  } catch (e) { /* nicht kritisch */ }
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  document.getElementById('tabLogin').classList.toggle('active', mode === 'login');
+  document.getElementById('tabRegister').classList.toggle('active', mode === 'register');
+  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Anmelden' : 'Konto erstellen';
+  document.getElementById('authPw').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+  let hint = '';
+  if (mode === 'register') hint = isGuest() ? 'Deine bisherigen Reservierungen bleiben erhalten.' : 'Mit Konto findest du deine Reservierungen auf jedem Gerät wieder.';
+  else if (isGuest()) hint = 'Reservierungen, die du als Gast gemacht hast, sind nach dem Anmelden nicht mehr sichtbar.';
+  document.getElementById('authHint').textContent = hint;
+  document.getElementById('authError').textContent = '';
+}
+
+function openAuthModal() {
+  const overlay = document.getElementById('authModal');
+  const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
+  overlay.classList.toggle('pflicht', !auth);          // ohne Auswahl lässt sich das Fenster nicht schließen
+  document.getElementById('authError').textContent = '';
+  if (auth && !isGuest()) {
+    document.getElementById('authTitle').textContent = 'Dein Konto';
+    document.getElementById('authDesc').textContent = `Angemeldet als ${auth.email || 'Konto'}`;
+    show('authGuest', false); show('authForm', false); show('authSignedIn', true);
+  } else {
+    document.getElementById('authTitle').textContent = auth ? 'Konto' : 'Willkommen';
+    document.getElementById('authDesc').textContent = auth
+      ? 'Du bist als Gast unterwegs. Mit einem Konto findest du deine Reservierungen auf jedem Gerät wieder.'
+      : 'Wie möchtest du weitermachen?';
+    show('authGuest', !auth); show('authForm', true); show('authSignedIn', false);
+    document.getElementById('authCloseBtn').style.display = auth ? '' : 'none';
+    setAuthMode(auth ? 'register' : 'login');
+  }
+  openModal('authModal');
+}
+
+function authErrorText(e) {
+  const m = (e && e.message) || '';
+  if (/EMAIL_EXISTS/.test(m)) return 'Für diese E-Mail gibt es schon ein Konto. Melde dich stattdessen an.';
+  if (/INVALID_EMAIL/.test(m)) return 'Bitte eine gültige E-Mail-Adresse eingeben.';
+  if (/WEAK_PASSWORD/.test(m)) return 'Das Passwort muss mindestens 6 Zeichen lang sein.';
+  if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(m)) return 'E-Mail oder Passwort stimmt nicht.';
+  if (/USER_DISABLED/.test(m)) return 'Dieses Konto ist gesperrt.';
+  if (/TOO_MANY_ATTEMPTS/.test(m)) return 'Zu viele Versuche. Bitte warte einen Moment.';
+  if (/OPERATION_NOT_ALLOWED/.test(m)) return 'Diese Anmeldeart ist in Firebase nicht aktiviert.';
+  if (/CREDENTIAL_TOO_OLD|TOKEN_EXPIRED|INVALID_ID_TOKEN/.test(m)) return 'Die Sitzung ist abgelaufen. Bitte lade die Seite neu und versuche es erneut.';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'Keine Verbindung. Prüfe dein Internet.';
+  return 'Das hat nicht geklappt (' + (m || 'unbekannter Fehler') + ').';
+}
+
+// Nach Konto-Wechsel alles Persönliche zurücksetzen und neu laden
+function accountChanged() {
+  myUid = null; myRegs = {};
+  updateAccountTag(); updateHeaderName();
+  render();
+  loadAll();
+  if (!myName) setTimeout(() => openNameModal(true), 400);
+}
+
+async function continueAsGuest() {
+  const btn = document.getElementById('guestBtn');
+  btn.disabled = true;
+  try {
+    auth = await anonSignIn();
+    persistAuth();
+    closeModal('authModal');
+    accountChanged();
+  } catch (e) {
+    document.getElementById('authError').textContent = authErrorText(e);
+  } finally { btn.disabled = false; }
+}
+
+async function submitAuth(ev) {
+  ev.preventDefault();
+  const email = document.getElementById('authEmail').value.trim();
+  const pw = document.getElementById('authPw').value;
+  const err = document.getElementById('authError');
+  err.textContent = '';
+  if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Bitte eine gültige E-Mail-Adresse eingeben.'; return; }
+  if (pw.length < 6) { err.textContent = 'Das Passwort muss mindestens 6 Zeichen lang sein.'; return; }
+  const btn = document.getElementById('authSubmitBtn');
+  btn.disabled = true;
+  try {
+    if (authMode === 'register') {
+      let d;
+      if (isGuest()) {
+        // Gastkonto wird zum E-Mail-Konto: gleiche Nutzer-ID, Reservierungen bleiben erhalten
+        const a = await getAuth();
+        d = await idToolkit('update', { idToken: a.idToken, email, password: pw, displayName: myName || undefined, returnSecureToken: true });
+      } else {
+        d = await idToolkit('signUp', { email, password: pw, displayName: myName || undefined, returnSecureToken: true });
+      }
+      auth = toAuth(d, 'password', email);
+    } else {
+      if (isGuest() && Object.keys(myRegs).length && !confirm('Deine Reservierungen als Gast sind danach nicht mehr sichtbar. Trotzdem anmelden?')) { btn.disabled = false; return; }
+      const d = await idToolkit('signInWithPassword', { email, password: pw, returnSecureToken: true });
+      auth = toAuth(d, 'password', d.email || email);
+      myName = (d.displayName || '').slice(0, 60);        // Name des Kontos übernehmen (leer = wird gleich abgefragt)
+      if (myName) localStorage.setItem('shopMyName', myName); else localStorage.removeItem('shopMyName');
+    }
+    persistAuth();
+    document.getElementById('authPw').value = '';
+    closeModal('authModal');
+    toast(authMode === 'register' ? 'Konto erstellt ✓' : 'Angemeldet ✓', 'success');
+    accountChanged();
+  } catch (e) {
+    err.textContent = authErrorText(e);
+  } finally { btn.disabled = false; }
+}
+
+function signOutAccount() {
+  auth = null; myUid = null; myRegs = {}; myName = '';
+  localStorage.removeItem('shopAuth');
+  localStorage.removeItem('shopMyName');
+  updateAccountTag(); updateHeaderName();
+  render();
+  openAuthModal();
 }
 
 // ── RENDER ──────────────────────────────────────────────
@@ -534,7 +757,7 @@ async function confirmCancel() {
 // ── MODAL / TOAST / UTILS ────────────────────────────────
 function openModal(id) { document.getElementById(id).classList.add('visible'); }
 function closeModal(id) { document.getElementById(id).classList.remove('visible'); }
-document.querySelectorAll('.modal-overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) o.classList.remove('visible'); }));
+document.querySelectorAll('.modal-overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o && !o.classList.contains('pflicht')) o.classList.remove('visible'); }));
 
 function toast(msg, type = 'success') {
   const c = document.getElementById('toastContainer');
@@ -550,10 +773,16 @@ function escHtml(str) {
 }
 
 // ── INIT ────────────────────────────────────────────────
+auth = readStoredAuth();
 updateHeaderName();
-loadAll();
-if (!myName) setTimeout(() => openNameModal(true), 800);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.visible').forEach(m => m.classList.remove('visible')); });
+updateAccountTag();
+if (auth) {
+  loadAll();
+  if (!myName) setTimeout(() => openNameModal(true), 800);
+} else {
+  openAuthModal();   // erster Besuch: Wahl zwischen Gast (anonym) und E-Mail-Konto
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.visible:not(.pflicht)').forEach(m => m.classList.remove('visible')); });
 </script>
 </body>
 </html>
