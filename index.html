@@ -481,7 +481,9 @@ function authErrorText(e) {
   if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(m)) return 'E-Mail oder Passwort stimmt nicht.';
   if (/USER_DISABLED/.test(m)) return 'Dieses Konto ist gesperrt.';
   if (/TOO_MANY_ATTEMPTS/.test(m)) return 'Zu viele Versuche. Bitte warte einen Moment.';
-  if (/OPERATION_NOT_ALLOWED/.test(m)) return 'Diese Anmeldeart ist in Firebase nicht aktiviert.';
+  if (/OPERATION_NOT_ALLOWED/.test(m)) return 'Diese Anmeldeart ist in Firebase nicht aktiviert (Authentication → Anmeldemethode).';
+  if (/ADMIN_ONLY_OPERATION/.test(m)) return 'Das Erstellen neuer Konten ist in Firebase ausgeschaltet (Authentication → Einstellungen → Nutzeraktionen).';
+  if (/API_KEY|API key|PERMISSION_DENIED|referer/i.test(m)) return 'Der API-Schlüssel erlaubt diese Anfrage nicht (' + m + ').';
   if (/CREDENTIAL_TOO_OLD|TOKEN_EXPIRED|INVALID_ID_TOKEN/.test(m)) return 'Die Sitzung ist abgelaufen. Bitte lade die Seite neu und versuche es erneut.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Keine Verbindung. Prüfe dein Internet.';
   return 'Das hat nicht geklappt (' + (m || 'unbekannter Fehler') + ').';
@@ -525,9 +527,9 @@ async function submitAuth(ev) {
       if (isGuest()) {
         // Gastkonto wird zum E-Mail-Konto: gleiche Nutzer-ID, Reservierungen bleiben erhalten
         const a = await getAuth();
-        d = await idToolkit('update', { idToken: a.idToken, email, password: pw, displayName: myName || undefined, returnSecureToken: true });
+        d = await idToolkit('signUp', { idToken: a.idToken, email, password: pw, returnSecureToken: true });
       } else {
-        d = await idToolkit('signUp', { email, password: pw, displayName: myName || undefined, returnSecureToken: true });
+        d = await idToolkit('signUp', { email, password: pw, returnSecureToken: true });
       }
       auth = toAuth(d, 'password', email);
     } else {
@@ -541,6 +543,7 @@ async function submitAuth(ev) {
     document.getElementById('authPw').value = '';
     closeModal('authModal');
     toast(authMode === 'register' ? 'Konto erstellt ✓' : 'Angemeldet ✓', 'success');
+    if (authMode === 'register') syncDisplayName();   // Name im neuen Konto mitspeichern
     accountChanged();
   } catch (e) {
     err.textContent = authErrorText(e);
