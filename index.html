@@ -197,12 +197,6 @@
     <h3 id="authTitle">Willkommen</h3>
     <div class="modal-subtitle" id="authDesc"></div>
 
-    <div id="authGuest">
-      <button type="button" class="btn btn-ghost btn-full" id="guestBtn" onclick="continueAsGuest()">Als Gast weitermachen</button>
-      <div class="auth-hint">Ohne Konto: Deine Reservierungen gehören dann zu diesem Browser.</div>
-      <div class="auth-or">oder mit Konto</div>
-    </div>
-
     <form id="authForm" onsubmit="submitAuth(event)" novalidate>
       <div class="auth-tabs">
         <button type="button" class="auth-tab active" id="tabLogin" onclick="setAuthMode('login')">Anmelden</button>
@@ -253,8 +247,8 @@ let pendingReserveId = null, cancellingItemId = null;
 let firstLoad = true;
 let auth = null;
 
-// ── AUTH (Gast anonym ODER E-Mail + Passwort) ────────────
-// Gespeichert in localStorage('shopAuth'): { idToken, refreshToken, uid, expiresAt, type: 'anon' | 'password', email }
+// ── AUTH (E-Mail + Passwort) ─────────────────────────────
+// Gespeichert in localStorage('shopAuth'): { idToken, refreshToken, uid, expiresAt, type: 'password' (alte Gast-Sitzungen: 'anon'), email }
 function readStoredAuth() {
   try { return JSON.parse(localStorage.getItem('shopAuth') || 'null'); } catch (e) { return null; }
 }
@@ -274,10 +268,6 @@ function toAuth(d, type, email) {
   return { idToken: d.idToken, refreshToken: d.refreshToken, uid: d.localId, expiresAt: Date.now() + (parseInt(d.expiresIn, 10) - 60) * 1000, type, email: email || d.email || null };
 }
 
-async function anonSignIn() {
-  return toAuth(await idToolkit('signUp', { returnSecureToken: true }), 'anon', null);
-}
-
 async function refreshAuth(a) {
   const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=${API_KEY}`, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -288,7 +278,7 @@ async function refreshAuth(a) {
   return { idToken: d.id_token, refreshToken: d.refresh_token, uid: d.user_id, expiresAt: Date.now() + (parseInt(d.expires_in, 10) - 60) * 1000, type: a.type || 'anon', email: a.email || null };
 }
 
-// Anmeldung eines E-Mail-Kontos ist abgelaufen oder ungültig: nicht stillschweigend ein Gastkonto anlegen, sondern neu anmelden lassen
+// Anmeldung ist abgelaufen oder ungültig: neu anmelden lassen
 function authLost() {
   auth = null; myUid = null;
   localStorage.removeItem('shopAuth');
@@ -309,14 +299,11 @@ function getAuth() {
         try { auth = await refreshAuth(auth); }
         catch (e) {
           // Nur bei ungültigem Token neu anfangen – nicht bei Netzwerkfehlern
-          if (e.status >= 400 && e.status < 500) {
-            if (!isGuest()) throw authLost();
-            auth = await anonSignIn();
-          } else throw e;
+          if (e.status >= 400 && e.status < 500) throw authLost();
+          throw e;
         }
       } else {
-        if (!isGuest()) throw authLost();
-        auth = await anonSignIn();
+        throw authLost();
       }
       persistAuth();
       return auth;
@@ -426,7 +413,7 @@ function saveName() {
 let authMode = 'login';
 
 function updateAccountTag() {
-  document.getElementById('accountVal').textContent = !auth ? '–' : (isGuest() ? 'Gast' : (auth.email || 'Konto'));
+  document.getElementById('accountVal').textContent = !auth ? '–' : (isGuest() ? 'ohne Konto' : (auth.email || 'Konto'));
 }
 
 // Der Name wird bei E-Mail-Konten als Anzeigename mitgespeichert, damit er auf anderen Geräten wieder da ist
@@ -447,7 +434,7 @@ function setAuthMode(mode) {
   document.getElementById('authPw').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
   let hint = '';
   if (mode === 'register') hint = isGuest() ? 'Deine bisherigen Reservierungen bleiben erhalten.' : 'Mit Konto findest du deine Reservierungen auf jedem Gerät wieder.';
-  else if (isGuest()) hint = 'Reservierungen, die du als Gast gemacht hast, sind nach dem Anmelden nicht mehr sichtbar.';
+  else if (isGuest()) hint = 'Reservierungen, die du bisher ohne Konto gemacht hast, sind nach dem Anmelden nicht mehr sichtbar.';
   document.getElementById('authHint').textContent = hint;
   document.getElementById('authError').textContent = '';
 }
@@ -460,13 +447,13 @@ function openAuthModal() {
   if (auth && !isGuest()) {
     document.getElementById('authTitle').textContent = 'Dein Konto';
     document.getElementById('authDesc').textContent = `Angemeldet als ${auth.email || 'Konto'}`;
-    show('authGuest', false); show('authForm', false); show('authSignedIn', true);
+    show('authForm', false); show('authSignedIn', true);
   } else {
     document.getElementById('authTitle').textContent = auth ? 'Konto' : 'Willkommen';
     document.getElementById('authDesc').textContent = auth
-      ? 'Du bist als Gast unterwegs. Mit einem Konto findest du deine Reservierungen auf jedem Gerät wieder.'
-      : 'Wie möchtest du weitermachen?';
-    show('authGuest', !auth); show('authForm', true); show('authSignedIn', false);
+      ? 'Du bist noch ohne Konto unterwegs. Erstelle ein Konto, dann bleiben deine Reservierungen erhalten.'
+      : 'Melde dich an oder erstelle ein Konto, um Artikel zu reservieren.';
+    show('authForm', true); show('authSignedIn', false);
     document.getElementById('authCloseBtn').style.display = auth ? '' : 'none';
     setAuthMode(auth ? 'register' : 'login');
   }
@@ -498,17 +485,12 @@ function accountChanged() {
   if (!myName) setTimeout(() => openNameModal(true), 400);
 }
 
-async function continueAsGuest() {
-  const btn = document.getElementById('guestBtn');
-  btn.disabled = true;
+// Gültiges Token einer alten Gast-Sitzung (oder null)
+async function guestToken() {
   try {
-    auth = await anonSignIn();
-    persistAuth();
-    closeModal('authModal');
-    accountChanged();
-  } catch (e) {
-    document.getElementById('authError').textContent = authErrorText(e);
-  } finally { btn.disabled = false; }
+    if (Date.now() < auth.expiresAt) return auth.idToken;
+    return (await refreshAuth(auth)).idToken;
+  } catch (e) { return null; }
 }
 
 async function submitAuth(ev) {
@@ -523,17 +505,20 @@ async function submitAuth(ev) {
   btn.disabled = true;
   try {
     if (authMode === 'register') {
-      let d;
+      let d = null;
       if (isGuest()) {
-        // Gastkonto wird zum E-Mail-Konto: gleiche Nutzer-ID, Reservierungen bleiben erhalten
-        const a = await getAuth();
-        d = await idToolkit('signUp', { idToken: a.idToken, email, password: pw, returnSecureToken: true });
-      } else {
-        d = await idToolkit('signUp', { email, password: pw, returnSecureToken: true });
+        // Alte Gast-Sitzung wird zum E-Mail-Konto: gleiche Nutzer-ID, Reservierungen bleiben erhalten.
+        // Klappt das nicht (z. B. weil anonyme Anmeldung ausgeschaltet ist), wird ein ganz normales Konto angelegt.
+        const token = await guestToken();
+        if (token) {
+          try { d = await idToolkit('signUp', { idToken: token, email, password: pw, returnSecureToken: true }); }
+          catch (e) { if (/EMAIL_EXISTS|INVALID_EMAIL|WEAK_PASSWORD/.test(e.message || '')) throw e; }
+        }
       }
+      if (!d) d = await idToolkit('signUp', { email, password: pw, returnSecureToken: true });
       auth = toAuth(d, 'password', email);
     } else {
-      if (isGuest() && Object.keys(myRegs).length && !confirm('Deine Reservierungen als Gast sind danach nicht mehr sichtbar. Trotzdem anmelden?')) { btn.disabled = false; return; }
+      if (isGuest() && Object.keys(myRegs).length && !confirm('Deine bisherigen Reservierungen ohne Konto sind danach nicht mehr sichtbar. Trotzdem anmelden?')) { btn.disabled = false; return; }
       const d = await idToolkit('signInWithPassword', { email, password: pw, returnSecureToken: true });
       auth = toAuth(d, 'password', d.email || email);
       myName = (d.displayName || '').slice(0, 60);        // Name des Kontos übernehmen (leer = wird gleich abgefragt)
@@ -783,7 +768,7 @@ if (auth) {
   loadAll();
   if (!myName) setTimeout(() => openNameModal(true), 800);
 } else {
-  openAuthModal();   // erster Besuch: Wahl zwischen Gast (anonym) und E-Mail-Konto
+  openAuthModal();   // erster Besuch: anmelden oder Konto erstellen
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.visible:not(.pflicht)').forEach(m => m.classList.remove('visible')); });
 </script>
