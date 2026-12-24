@@ -93,6 +93,7 @@
   .gruppe { margin-bottom: 26px; }
   .gruppe h2 { font-size: 1.15rem; margin: 0 0 8px; display: flex; align-items: baseline; gap: 10px; }
   .gruppe h2 small { font-weight: 400; color: var(--tinte-leise); font-size: .85rem; }
+  .gruppe h2 .btn { margin-left: auto; font-family: "DM Sans", system-ui, sans-serif; align-self: center; }
 
   .eintrag {
     background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius);
@@ -282,6 +283,21 @@
     <div class="dlg-fuss">
       <button type="button" class="btn" id="abbrechen">Abbrechen</button>
       <button type="submit" class="btn primaer">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dialog-person">
+  <form class="dlg" method="dialog" id="formular-person">
+    <h3>Person umbenennen</h3>
+    <label>Neuer Name
+      <input id="p-name" required autocomplete="off" maxlength="60">
+    </label>
+    <small class="hilfe" id="p-hilfe"></small>
+    <div class="fehler" id="p-fehler" hidden></div>
+    <div class="dlg-fuss">
+      <button type="button" class="btn" id="p-abbrechen">Abbrechen</button>
+      <button type="submit" class="btn primaer" id="p-speichern">Umbenennen</button>
     </div>
   </form>
 </dialog>
@@ -497,7 +513,9 @@
     ziel.innerHTML = keys.map((k) => {
       const eintr = gruppen.get(k);
       const offen = eintr.filter((e) => e.status !== "uebergeben").length;
-      return `<section class="gruppe"><h2>${esc(k)} <small>${eintr.length} ${eintr.length === 1 ? "Eintrag" : "Einträge"}${offen && offen !== eintr.length ? `, ${offen} nicht übergeben` : ""}</small></h2>${eintr.map(kartenHtml).join("")}</section>`;
+      const umbenennen = modus === "person" && k !== "Ohne Name"
+        ? `<button class="btn klein" data-aktion="person-umbenennen" data-person="${esc(k)}">Umbenennen</button>` : "";
+      return `<section class="gruppe"><h2>${esc(k)} <small>${eintr.length} ${eintr.length === 1 ? "Eintrag" : "Einträge"}${offen && offen !== eintr.length ? `, ${offen} nicht übergeben` : ""}</small>${umbenennen}</h2>${eintr.map(kartenHtml).join("")}</section>`;
     }).join("");
   }
 
@@ -700,10 +718,56 @@
     }
   });
 
+  /* ---------- Person umbenennen (alle Einträge dieser Person) ---------- */
+  let umbenennenAlt = null;
+  const pName = $("p-name");
+
+  function bestehendePerson(name) {
+    // gleiche Person in anderer Schreibweise (ohne Groß-/Kleinschreibung), aber nicht die, die gerade umbenannt wird
+    return personen.find((p) => glatt(p.name) === glatt(name) && p.name !== umbenennenAlt);
+  }
+  function personHilfeAktualisieren() {
+    const anzahl = eintraege.filter((e) => e.person === umbenennenAlt).length;
+    const neu = pName.value.trim().replace(/\s+/g, " ");
+    const gleich = neu && bestehendePerson(neu);
+    $("p-hilfe").textContent = `Betrifft ${anzahl} ${anzahl === 1 ? "Eintrag" : "Einträge"}.` +
+      (gleich ? ` „${gleich.name}“ gibt es schon – die Einträge werden dort zusammengeführt.` : "");
+  }
+  function personDialogOeffnen(name) {
+    umbenennenAlt = name;
+    pName.value = name;
+    $("p-fehler").hidden = true;
+    personHilfeAktualisieren();
+    $("dialog-person").showModal();
+    pName.focus(); pName.select();
+  }
+  pName.addEventListener("input", personHilfeAktualisieren);
+  $("p-abbrechen").addEventListener("click", () => $("dialog-person").close());
+  $("formular-person").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const eingabe = pName.value.trim().replace(/\s+/g, " ");
+    if (!eingabe) return;
+    const ziel = bestehendePerson(eingabe)?.name || eingabe;
+    if (ziel === umbenennenAlt) { $("dialog-person").close(); return; }
+    const betroffen = eintraege.filter((e) => e.person === umbenennenAlt);
+    $("p-speichern").disabled = true;
+    $("p-fehler").hidden = true;
+    try {
+      await Promise.all(betroffen.map((e) => speicher.aendern(e.id, { person: ziel })));
+      $("dialog-person").close();
+    } catch (err) {
+      $("p-fehler").textContent = "Umbenennen fehlgeschlagen: " + err.message + " Du kannst es erneut versuchen.";
+      $("p-fehler").hidden = false;
+    } finally {
+      $("p-speichern").disabled = false;
+    }
+  });
+
   /* ---------- Aktionen in der Liste ---------- */
   $("liste").addEventListener("click", async (ev) => {
     const btn = ev.target.closest("button[data-aktion]");
     if (!btn) return;
+    if (btn.dataset.aktion === "person-umbenennen") { personDialogOeffnen(btn.dataset.person); return; }
     const id = btn.closest("[data-id]").dataset.id;
     const e = eintraege.find((x) => x.id === id);
     if (!e) return;
