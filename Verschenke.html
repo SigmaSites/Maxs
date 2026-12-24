@@ -100,6 +100,8 @@
     padding: 12px 14px; margin-bottom: 8px;
     display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center;
   }
+  .stift { border: 0; background: transparent; color: var(--tinte-leise); font-size: .85rem; line-height: 1; padding: 3px 5px; border-radius: 6px; vertical-align: baseline; }
+  .stift:hover { color: var(--gelb); background: var(--linie); }
   .eintrag { transition: border-color .2s; }
   .eintrag:hover { border-color: rgba(232,201,126,0.3); }
   .eintrag.erledigt { opacity: .72; }
@@ -289,7 +291,7 @@
 
 <dialog id="dialog-person">
   <form class="dlg" method="dialog" id="formular-person">
-    <h3>Person umbenennen</h3>
+    <h3 id="p-titel">Person umbenennen</h3>
     <label>Neuer Name
       <input id="p-name" required autocomplete="off" maxlength="60">
     </label>
@@ -436,12 +438,17 @@
     });
   }
 
+  // Kleiner Stift: benennt diese Person bzw. dieses Produkt bei allen Einträgen um (in jeder Ansicht verfügbar)
+  const stift = (feld, wert, art) => wert
+    ? ` <button type="button" class="stift" data-aktion="umbenennen" data-feld="${feld}" data-wert="${esc(wert)}" title="${art} umbenennen" aria-label="${art} ${esc(wert)} umbenennen">✎</button>`
+    : "";
+
   function kartenHtml(e) {
     const weiter = e.status === "offen" ? ["gedruckt", "Als gedruckt markieren"]
                  : e.status === "gedruckt" ? ["uebergeben", "Als übergeben markieren"] : null;
     return `
       <article class="eintrag ${e.status === "uebergeben" ? "erledigt" : ""}" data-id="${esc(e.id)}">
-        <div class="was">${esc(e.was)}</div>
+        <div class="was">${esc(e.was)}${stift("was", e.was, "Produkt")}</div>
         <div class="aktionen">
           <span class="status ${e.status}">${statusText[e.status] || ""}</span>
           <div class="aktionsreihe">
@@ -451,7 +458,7 @@
           </div>
         </div>
         <div class="meta">
-          <span>Für: <b>${esc(e.person)}</b></span>
+          <span>Für: <b>${esc(e.person)}</b>${stift("person", e.person, "Person")}</span>
           ${fristText(e)}
           <span>Anzahl: <b>${esc(e.anzahl || 1)}×</b></span>
         </div>
@@ -513,8 +520,9 @@
     ziel.innerHTML = keys.map((k) => {
       const eintr = gruppen.get(k);
       const offen = eintr.filter((e) => e.status !== "uebergeben").length;
-      const umbenennen = modus === "person" && k !== "Ohne Name"
-        ? `<button class="btn klein" data-aktion="person-umbenennen" data-person="${esc(k)}">Umbenennen</button>` : "";
+      const feld = modus === "person" ? "person" : modus === "produkt" ? "was" : null;
+      const umbenennen = feld && k !== "Ohne Name" && k !== "Ohne Bezeichnung"
+        ? `<button class="btn klein" data-aktion="umbenennen" data-feld="${feld}" data-wert="${esc(k)}">Umbenennen</button>` : "";
       return `<section class="gruppe"><h2>${esc(k)} <small>${eintr.length} ${eintr.length === 1 ? "Eintrag" : "Einträge"}${offen && offen !== eintr.length ? `, ${offen} nicht übergeben` : ""}</small>${umbenennen}</h2>${eintr.map(kartenHtml).join("")}</section>`;
     }).join("");
   }
@@ -718,42 +726,52 @@
     }
   });
 
-  /* ---------- Person umbenennen (alle Einträge dieser Person) ---------- */
+  /* ---------- Umbenennen (Person oder Produkt, bei allen Einträgen) ---------- */
+  let umbenennenFeld = "person";   // "person" oder "was" (= Produkt)
   let umbenennenAlt = null;
   const pName = $("p-name");
+  const feldArt = () => (umbenennenFeld === "person" ? "Person" : "Produkt");
 
-  function bestehendePerson(name) {
-    // gleiche Person in anderer Schreibweise (ohne Groß-/Kleinschreibung), aber nicht die, die gerade umbenannt wird
-    return personen.find((p) => glatt(p.name) === glatt(name) && p.name !== umbenennenAlt);
+  function namenListe() {
+    const zaehler = new Map();
+    for (const e of eintraege) if (e[umbenennenFeld]) zaehler.set(e[umbenennenFeld], (zaehler.get(e[umbenennenFeld]) || 0) + 1);
+    return [...zaehler.keys()];
   }
-  function personHilfeAktualisieren() {
-    const anzahl = eintraege.filter((e) => e.person === umbenennenAlt).length;
+  function bestehender(name) {
+    // gleicher Name in anderer Schreibweise (ohne Groß-/Kleinschreibung), aber nicht der, der gerade umbenannt wird
+    return namenListe().find((n) => glatt(n) === glatt(name) && n !== umbenennenAlt);
+  }
+  function umbenennenHilfe() {
+    const anzahl = eintraege.filter((e) => e[umbenennenFeld] === umbenennenAlt).length;
     const neu = pName.value.trim().replace(/\s+/g, " ");
-    const gleich = neu && bestehendePerson(neu);
+    const gleich = neu && bestehender(neu);
     $("p-hilfe").textContent = `Betrifft ${anzahl} ${anzahl === 1 ? "Eintrag" : "Einträge"}.` +
-      (gleich ? ` „${gleich.name}“ gibt es schon – die Einträge werden dort zusammengeführt.` : "");
+      (gleich ? ` „${gleich}“ gibt es schon – die Einträge werden dort zusammengeführt.` : "");
   }
-  function personDialogOeffnen(name) {
+  function umbenennenOeffnen(feld, name) {
+    umbenennenFeld = feld === "was" ? "was" : "person";
     umbenennenAlt = name;
+    $("p-titel").textContent = feldArt() + " umbenennen";
     pName.value = name;
     $("p-fehler").hidden = true;
-    personHilfeAktualisieren();
+    umbenennenHilfe();
     $("dialog-person").showModal();
     pName.focus(); pName.select();
   }
-  pName.addEventListener("input", personHilfeAktualisieren);
+  pName.addEventListener("input", umbenennenHilfe);
   $("p-abbrechen").addEventListener("click", () => $("dialog-person").close());
   $("formular-person").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const eingabe = pName.value.trim().replace(/\s+/g, " ");
     if (!eingabe) return;
-    const ziel = bestehendePerson(eingabe)?.name || eingabe;
+    const ziel = bestehender(eingabe) || eingabe;
     if (ziel === umbenennenAlt) { $("dialog-person").close(); return; }
-    const betroffen = eintraege.filter((e) => e.person === umbenennenAlt);
+    const feld = umbenennenFeld;
+    const betroffen = eintraege.filter((e) => e[feld] === umbenennenAlt);
     $("p-speichern").disabled = true;
     $("p-fehler").hidden = true;
     try {
-      await Promise.all(betroffen.map((e) => speicher.aendern(e.id, { person: ziel })));
+      await Promise.all(betroffen.map((e) => speicher.aendern(e.id, { [feld]: ziel })));
       $("dialog-person").close();
     } catch (err) {
       $("p-fehler").textContent = "Umbenennen fehlgeschlagen: " + err.message + " Du kannst es erneut versuchen.";
@@ -767,7 +785,7 @@
   $("liste").addEventListener("click", async (ev) => {
     const btn = ev.target.closest("button[data-aktion]");
     if (!btn) return;
-    if (btn.dataset.aktion === "person-umbenennen") { personDialogOeffnen(btn.dataset.person); return; }
+    if (btn.dataset.aktion === "umbenennen") { umbenennenOeffnen(btn.dataset.feld, btn.dataset.wert); return; }
     const id = btn.closest("[data-id]").dataset.id;
     const e = eintraege.find((x) => x.id === id);
     if (!e) return;
