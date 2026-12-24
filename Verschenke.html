@@ -100,8 +100,6 @@
     padding: 12px 14px; margin-bottom: 8px;
     display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center;
   }
-  .stift { border: 0; background: transparent; color: var(--tinte-leise); font-size: .85rem; line-height: 1; padding: 3px 5px; border-radius: 6px; vertical-align: baseline; }
-  .stift:hover { color: var(--gelb); background: var(--linie); }
   .eintrag { transition: border-color .2s; }
   .eintrag:hover { border-color: rgba(232,201,126,0.3); }
   .eintrag.erledigt { opacity: .72; }
@@ -438,17 +436,12 @@
     });
   }
 
-  // Kleiner Stift: benennt diese Person bzw. dieses Produkt bei allen Einträgen um (in jeder Ansicht verfügbar)
-  const stift = (feld, wert, art) => wert
-    ? ` <button type="button" class="stift" data-aktion="umbenennen" data-feld="${feld}" data-wert="${esc(wert)}" title="${art} umbenennen" aria-label="${art} ${esc(wert)} umbenennen">✎</button>`
-    : "";
-
   function kartenHtml(e) {
     const weiter = e.status === "offen" ? ["gedruckt", "Als gedruckt markieren"]
                  : e.status === "gedruckt" ? ["uebergeben", "Als übergeben markieren"] : null;
     return `
       <article class="eintrag ${e.status === "uebergeben" ? "erledigt" : ""}" data-id="${esc(e.id)}">
-        <div class="was">${esc(e.was)}${stift("was", e.was, "Produkt")}</div>
+        <div class="was">${esc(e.was)}</div>
         <div class="aktionen">
           <span class="status ${e.status}">${statusText[e.status] || ""}</span>
           <div class="aktionsreihe">
@@ -458,7 +451,7 @@
           </div>
         </div>
         <div class="meta">
-          <span>Für: <b>${esc(e.person)}</b>${stift("person", e.person, "Person")}</span>
+          <span>Für: <b>${esc(e.person)}</b></span>
           ${fristText(e)}
           <span>Anzahl: <b>${esc(e.anzahl || 1)}×</b></span>
         </div>
