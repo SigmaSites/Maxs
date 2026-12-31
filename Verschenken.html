@@ -225,13 +225,6 @@
 
   <div class="leiste">
     <input type="search" id="suche" placeholder="Suche nach Person oder Teil" aria-label="Suchen">
-    <select id="filter" aria-label="Status filtern">
-      <option value="alle">Alle</option>
-      <option value="offen">Noch zu drucken</option>
-      <option value="gedruckt">Gedruckt</option>
-      <option value="uebergeben">Übergeben</option>
-      <option value="aktiv">Nicht übergeben</option>
-    </select>
     <select id="gruppe" aria-label="Gruppieren nach">
       <option value="person">Gruppiert nach Person</option>
       <option value="produkt">Gruppiert nach Produkt</option>
@@ -416,10 +409,7 @@
   /* ---------- Darstellung ---------- */
   function gefiltert() {
     const q = $("suche").value.trim().toLowerCase();
-    const f = $("filter").value;
     return eintraege.filter((e) => {
-      if (f === "aktiv" && e.status === "uebergeben") return false;
-      if (f !== "alle" && f !== "aktiv" && e.status !== f) return false;
       if (q && !(`${e.person} ${e.was} ${e.notiz || ""}`.toLowerCase().includes(q))) return false;
       return true;
     });
@@ -481,7 +471,7 @@
       return;
     }
     if (!liste.length) {
-      ziel.innerHTML = '<div class="leer">Keine Einträge passen zu Suche und Filter.</div>';
+      ziel.innerHTML = '<div class="leer">Keine Einträge passen zur Suche.</div>';
       return;
     }
 
@@ -795,7 +785,7 @@
     }
   });
 
-  ["suche", "filter", "gruppe"].forEach((id) => $(id).addEventListener("input", zeichne));
+  ["suche", "gruppe"].forEach((id) => $(id).addEventListener("input", zeichne));
 
   /* ---------- Start ---------- */
   function zeigeApp(an) {
