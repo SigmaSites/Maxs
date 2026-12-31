@@ -473,6 +473,7 @@ function authErrorText(e) {
   if (/EMAIL_EXISTS/.test(m)) return 'Für diese E-Mail gibt es schon ein Konto. Melde dich stattdessen an.';
   if (/INVALID_EMAIL/.test(m)) return 'Bitte eine gültige E-Mail-Adresse eingeben.';
   if (/WEAK_PASSWORD/.test(m)) return 'Das Passwort muss mindestens 6 Zeichen lang sein.';
+  if (/PASSWORD_DOES_NOT_MEET_REQUIREMENTS/.test(m)) return 'Das Passwort braucht mindestens einen Kleinbuchstaben, einen Großbuchstaben und ein Sonderzeichen.';
   if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(m)) return 'E-Mail oder Passwort stimmt nicht.';
   if (/USER_DISABLED/.test(m)) return 'Dieses Konto ist gesperrt.';
   if (/TOO_MANY_ATTEMPTS/.test(m)) return 'Zu viele Versuche. Bitte warte einen Moment.';
