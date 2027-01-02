@@ -145,6 +145,7 @@
   <div class="logo"><img class="logo-img" alt="Max's" src="assets/icon/Logotype.png" width="356" height="100"></div>
   <div class="header-actions">
     <button class="btn btn-ghost btn-sm" id="authBtn" onclick="authButton()">Admin-Login</button>
+    <button class="btn btn-ghost btn-sm" id="pdfBtn" onclick="exportPdf()" hidden>PDF exportieren</button>
     <button class="btn btn-accent btn-sm" onclick="openAddModal()">+ Neue Farbe</button>
   </div>
 </header>
@@ -418,7 +419,181 @@ function restoreSession() {
   } catch (e) {}
   updateAuthUI();
 }
+
+/* ===== PDF-Export (ohne Bibliothek, nur für angemeldete Admins) ===== */
+// Breiten der Standardschrift Helvetica für die Zeichen 32–126 (1000 = Schriftgröße), damit lange Namen gekürzt werden können
+const PDF_W  = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+const PDF_WB = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+
+// Text in die Windows-Zeichenkodierung bringen (Umlaute, ß, Anführungszeichen …); alles andere wird zu „?“
+function pdfWin(s) {
+  const map = { '€': 0x80, '„': 0x84, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97 };
+  let out = '';
+  for (const ch of String(s ?? '').normalize('NFC')) {
+    const c = ch.codePointAt(0);
+    if (map[ch]) out += String.fromCharCode(map[ch]);
+    else if ((c >= 32 && c <= 126) || (c >= 160 && c <= 255)) out += String.fromCharCode(c);
+    else out += '?';
+  }
+  return out;
+}
+const pdfEsc = w => w.replace(/[\\()]/g, m => '\\' + m);
+function pdfWidth(s, size, bold) {
+  const t = bold ? PDF_WB : PDF_W;
+  let w = 0;
+  for (const ch of pdfWin(s)) {
+    const c = ch.charCodeAt(0);
+    const base = (c >= 32 && c <= 126) ? c : (ch.normalize('NFD').charCodeAt(0));
+    w += (base >= 32 && base <= 126) ? t[base - 32] : 556;
+  }
+  return w * size / 1000;
+}
+function pdfFit(s, size, bold, maxW) {
+  s = String(s ?? '');
+  if (pdfWidth(s, size, bold) <= maxW) return s;
+  while (s.length > 1 && pdfWidth(s + '...', size, bold) > maxW) s = s.slice(0, -1);
+  return s + '...';
+}
+function pdfRgb(hex) {
+  let h = String(hex || '').replace('#', '');
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) return [0.6, 0.6, 0.6];
+  return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+}
+const pdfNum = n => (Math.round(n * 100) / 100).toString();
+const pdfCol = c => c.map(pdfNum).join(' ');
+
+function pdfCircle(cx, cy, r) {
+  const k = 0.5523 * r;
+  return `${pdfNum(cx + r)} ${pdfNum(cy)} m ` +
+    `${pdfNum(cx + r)} ${pdfNum(cy + k)} ${pdfNum(cx + k)} ${pdfNum(cy + r)} ${pdfNum(cx)} ${pdfNum(cy + r)} c ` +
+    `${pdfNum(cx - k)} ${pdfNum(cy + r)} ${pdfNum(cx - r)} ${pdfNum(cy + k)} ${pdfNum(cx - r)} ${pdfNum(cy)} c ` +
+    `${pdfNum(cx - r)} ${pdfNum(cy - k)} ${pdfNum(cx - k)} ${pdfNum(cy - r)} ${pdfNum(cx)} ${pdfNum(cy - r)} c ` +
+    `${pdfNum(cx + k)} ${pdfNum(cy - r)} ${pdfNum(cx + r)} ${pdfNum(cy - k)} ${pdfNum(cx + r)} ${pdfNum(cy)} c h `;
+}
+// Farbkreis: einfarbig oder in 2–3 gleich große Streifen, in derselben Richtung wie --dual-angle
+function pdfSwatch(ops, cx, cy, r, colors, angleDeg) {
+  const n = colors.length;
+  if (n <= 1) {
+    ops.push(`${pdfCol(pdfRgb(colors[0]))} rg ${pdfCircle(cx, cy, r)} f`);
+  } else {
+    const a = angleDeg * Math.PI / 180;
+    const d = [Math.sin(a), Math.cos(a)];      // Richtung des Verlaufs (PDF: y zeigt nach oben)
+    const p = [-d[1], d[0]];                   // quer dazu
+    const L = r * 1.6;
+    ops.push(`q ${pdfCircle(cx, cy, r)} W n`);
+    colors.forEach((c, k) => {
+      const t0 = (k / n - 0.5) * 2 * r, t1 = ((k + 1) / n - 0.5) * 2 * r;
+      const pt = (t, s) => `${pdfNum(cx + d[0] * t + p[0] * s)} ${pdfNum(cy + d[1] * t + p[1] * s)}`;
+      ops.push(`${pdfCol(pdfRgb(c))} rg ${pt(t0, L)} m ${pt(t1, L)} l ${pt(t1, -L)} l ${pt(t0, -L)} l h f`);
+    });
+    ops.push('Q');
+  }
+  ops.push(`0.55 G 0.5 w ${pdfCircle(cx, cy, r)} S`);
+}
+
+function buildPdf(list, angleDeg) {
+  const PW = 595, PH = 842, ML = 40, MR = 555, TOP = 800, BOTTOM = 56;
+  const pages = [];
+  let ops, y;
+  const text = (x, yy, s, size, font, rgb) =>
+    ops.push(`BT /${font} ${size} Tf ${pdfCol(rgb)} rg ${pdfNum(x)} ${pdfNum(yy)} Td (${pdfEsc(pdfWin(s))}) Tj ET`);
+  const rightText = (xr, yy, s, size, font, rgb) =>
+    text(xr - pdfWidth(s, size, font === 'F2'), yy, s, size, font, rgb);
+  const hline = (yy, w, g) => ops.push(`${pdfNum(g)} G ${pdfNum(w)} w ${ML} ${pdfNum(yy)} m ${MR} ${pdfNum(yy)} l S`);
+  const newPage = () => { ops = []; pages.push(ops); y = TOP; };
+
+  // Gruppen nach Material
+  const groups = new Map();
+  list.forEach(f => { const m = (f.material || '').trim() || 'Ohne Material'; if (!groups.has(m)) groups.set(m, []); groups.get(m).push(f); });
+  const keys = [...groups.keys()].sort((a, b) => (a === 'Ohne Material') - (b === 'Ohne Material') || a.localeCompare(b, 'de'));
+
+  newPage();
+  const hiddenCount = list.filter(f => f.hidden).length;
+  const multiCount = list.filter(f => f.hex2).length;
+  text(ML, y - 22, 'Filament-Farben', 24, 'F2', [0.1, 0.1, 0.1]);
+  const datum = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  text(ML, y - 42, `Stand ${datum}  \u2022  ${list.length} Farben  \u2022  ${keys.length} ${keys.length === 1 ? 'Material' : 'Materialien'}  \u2022  ${multiCount} mehrfarbig  \u2022  ${hiddenCount} verdeckt`, 10, 'F1', [0.4, 0.4, 0.4]);
+  hline(y - 54, 1, 0.75);
+  y -= 74;
+
+  const ROW = 26;
+  keys.forEach(mat => {
+    const items = groups.get(mat).sort((a, b) => a.color.localeCompare(b.color, 'de'));
+    if (y - 34 - ROW < BOTTOM) newPage();
+    y -= 16;
+    text(ML, y, mat, 13, 'F2', [0.1, 0.1, 0.1]);
+    text(ML + pdfWidth(mat, 13, true) + 8, y, `(${items.length})`, 9, 'F1', [0.5, 0.5, 0.5]);
+    y -= 8;
+    hline(y, 0.8, 0.6);
+    items.forEach(f => {
+      if (y - ROW < BOTTOM) { newPage(); y -= 4; }
+      const cy = y - ROW / 2;
+      const colors = [f.hex, f.hex2, f.hex3].filter(Boolean);
+      pdfSwatch(ops, ML + 9, cy, 8, colors, angleDeg);
+      const base = cy - 3.6;
+      text(ML + 28, base, pdfFit(f.color, 11, true, 210), 11, 'F2', [0.1, 0.1, 0.1]);
+      text(300, base, colors.join('  /  '), 9, 'F1', [0.35, 0.35, 0.35]);
+      if (f.hidden) rightText(MR, base, 'verdeckt', 9, 'F3', [0.55, 0.55, 0.55]);
+      y -= ROW;
+      hline(y, 0.4, 0.9);
+    });
+    y -= 6;
+  });
+
+  // Fußzeile mit Seitenzahl
+  pages.forEach((p, i) => {
+    ops = p;
+    const s = `Seite ${i + 1} von ${pages.length}`;
+    text((PW - pdfWidth(s, 8, false)) / 2, 28, s, 8, 'F1', [0.5, 0.5, 0.5]);
+  });
+
+  // PDF zusammensetzen (jedes Zeichen = 1 Byte)
+  const objs = [];            // Index 0 = Objekt 1
+  const kids = pages.map((_, i) => `${6 + i * 2} 0 R`);
+  objs.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objs.push(`<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${pages.length} >>`);
+  ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'].forEach(n =>
+    objs.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${n} /Encoding /WinAnsiEncoding >>`));
+  pages.forEach((p, i) => {
+    const content = p.join('\n');
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${7 + i * 2} 0 R >>`);
+    objs.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  });
+  let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+  const offsets = [];
+  objs.forEach((o, i) => { offsets.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const bytes = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 0xFF;
+  return bytes;
+}
+
+function exportPdf() {
+  if (!auth) { toast('Bitte zuerst als Admin anmelden.', 'error'); return; }
+  if (!filaments.length) { toast('Es gibt noch keine Farben zum Exportieren.', 'error'); return; }
+  try {
+    const angle = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dual-angle')) || 135;
+    const bytes = buildPdf(filaments.slice(), angle);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Filament-Farben_${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(`${filaments.length} Farben als PDF exportiert`);
+  } catch (e) {
+    console.error(e);
+    toast('Das PDF konnte nicht erstellt werden.', 'error');
+  }
+}
+
 function updateAuthUI() {
+  $('pdfBtn').hidden = !auth;   // PDF-Export nur für angemeldete Admins
   $('authBtn').textContent = auth ? 'Abmelden' : 'Admin-Login';
   $('authBtn').title = auth ? 'Angemeldet als ' + auth.email : '';
   if (loaded) refreshView();   // verdeckte Farben je nach Anmeldung ein- bzw. ausblenden
