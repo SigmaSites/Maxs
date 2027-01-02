@@ -580,7 +580,7 @@ function exportPdf() {
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Filament-Farben_${new Date().toISOString().slice(0, 10)}.pdf`;
+    a.download = `Farben.pdf`;
     document.body.appendChild(a);
     a.click();
     a.remove();
